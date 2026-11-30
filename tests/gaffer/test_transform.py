@@ -17,6 +17,7 @@ def _element(**overrides: int | str) -> Element:
         "web_name": "Player",
         "team": 10,
         "element_type": 3,
+        "status": "a",
         "now_cost": 55,
         "minutes": 90,
         "total_points": 6,
@@ -62,6 +63,13 @@ def test_per_90_is_null_for_zero_minutes_not_inf() -> None:
     players = build_players(bootstrap).sort("id")
 
     assert players["xg_per_90"].to_list() == [1.8, None]
+
+
+def test_xg_stats_are_rounded_to_4dp() -> None:
+    bootstrap = _bootstrap([_element(id=1, minutes=77, expected_goals="1.00")])
+    players = build_players(bootstrap)
+
+    assert players["xg_per_90"].to_list() == [1.1688]  # 1.00 / (77 / 90), rounded
 
 
 def test_unknown_team_and_position_ids_left_join_to_null_not_dropped() -> None:

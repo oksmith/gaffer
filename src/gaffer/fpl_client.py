@@ -68,6 +68,7 @@ def _get(
     sleep: Callable[[float], None] = time.sleep,
 ) -> object:
     """Do a GET request on `path` and return JSON. Transient failures are retried."""
+    logger.info(f"GET {path}")
     for attempt in range(MAX_RETRIES + 1):
         is_last = attempt == MAX_RETRIES
         try:
