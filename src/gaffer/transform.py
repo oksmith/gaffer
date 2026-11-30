@@ -6,6 +6,8 @@ from pydantic import BaseModel, TypeAdapter
 from gaffer import storage
 from gaffer.config import RAW_DIR
 
+_XG_STAT_DECIMALS = 4
+
 PLAYERS_SCHEMA = [
     "id",
     "name",
@@ -123,6 +125,16 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
             _per_90(pl.col("expected_assists"), pl.col("minutes")).alias("xa_per_90"),
             _per_90(pl.col("expected_goal_involvements"), pl.col("minutes")).alias("xgi_per_90"),
             _per_90(pl.col("defcon"), pl.col("minutes")).alias("defcon_per_90"),
+        )
+        .with_columns(
+            pl.col(
+                "expected_goals",
+                "expected_assists",
+                "expected_goal_involvements",
+                "xg_per_90",
+                "xa_per_90",
+                "xgi_per_90",
+            ).round(_XG_STAT_DECIMALS)
         )
     )
     return players.select(PLAYERS_SCHEMA)
