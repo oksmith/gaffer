@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from gaffer import fpl_client, storage
 from gaffer.config import RAW_DIR, REQUEST_DELAY
@@ -16,15 +16,13 @@ from gaffer.fpl_client import JSONArray, JSONObject
 logger = logging.getLogger(__name__)
 
 
-class _Element(BaseModel):
+class Element(BaseModel, frozen=True, extra="ignore"):
     """The one field we read off each bootstrap-static element."""
-
-    model_config = ConfigDict(frozen=True, extra="ignore")
 
     id: int
 
 
-class _BootstrapStaticData(BaseModel):
+class BootstrapStaticData(BaseModel, frozen=True, extra="ignore"):
     """Top-level shape of bootstrap-static — envelope only.
 
     Validates that the keys we depend on exist and are lists of objects.
@@ -32,20 +30,16 @@ class _BootstrapStaticData(BaseModel):
     We'll validate the rest of the shape in a later stage.
     """
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
-
-    elements: list[_Element]
+    elements: list[Element]
     teams: JSONArray
     events: JSONArray
     element_types: JSONArray
 
 
-class FetchReport(BaseModel):
+class FetchReport(BaseModel, frozen=True, extra="forbid"):
     """
     Metadata on what we were (or weren't) able to fetch from the FPL API.
     """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
 
     fetched_at: datetime
     n_ok: int
@@ -61,7 +55,7 @@ def fetch_live_fpl_data(
 ) -> FetchReport:
     bootstrap_static = fpl_client.bootstrap_static(client, sleep=sleep)
     storage.save_raw("bootstrap", bootstrap_static, raw_dir)  # snapshot FIRST
-    bootstrap_static_validated = _BootstrapStaticData.model_validate(bootstrap_static)
+    bootstrap_static_validated = BootstrapStaticData.model_validate(bootstrap_static)
 
     fixtures = fpl_client.fixtures(client, sleep=sleep)
     storage.save_raw("fixtures", fixtures, raw_dir)

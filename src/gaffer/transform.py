@@ -134,12 +134,15 @@ def build_team_fixtures(fixtures: list[Fixture], teams: list[Team]) -> pl.DataFr
         pl.col("short_name").alias("opponent_short"),
     )
 
-    # Each raw fixture is one row naming two teams (team_h, team_a). We emit it as two rows,
-    # one per team, so "team_id" is always the team this row is about and "opponent_id" is
-    # always the other one. FPL's own difficulty fields are already per-team despite the
-    # h/a-looking names: team_h_difficulty is the difficulty FOR team_h (not a property of
-    # team_a), and team_a_difficulty is the difficulty FOR team_a. So the home row takes
-    # team_h_difficulty and the away row takes team_a_difficulty - each team's own column.
+    # Each raw fixture is one row naming two teams (team_h, team_a).
+    # We emit it as two rows (one per team), so "team_id" is always the team _this row is about_
+    # and "opponent_id" is always the other one.
+    #
+    # NOTE: FPL's difficulty fields are already per-team despite the h/a-looking names... team_h_difficulty
+    # is the difficulty FOR team_h (not a property of team_a), and team_a_difficulty is the difficulty
+    # FOR team_a.
+    # So the home row takes team_h_difficulty and the away row takes team_a_difficulty - each team's own
+    # column.
     home = fx.select(
         pl.col("team_h").alias("team_id"),
         pl.col("event").alias("gameweek"),
