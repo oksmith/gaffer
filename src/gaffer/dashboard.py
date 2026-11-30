@@ -71,11 +71,16 @@ def _(ALL_POSITIONS, DEFAULT_MIN_MINUTES, MINUTES_SLIDER_STEP, mo, players):
         label="Position",
     )
     minutes_max = int(players["minutes"].max() or 0)
+    # DEFAULT_MIN_MINUTES itself would be out of bounds early in a season, before anyone's
+    # reached 270 minutes. Falling back to the current max (rather than 0) would silently turn
+    # the default into "players tied for the most minutes played" - an unintentionally harsh
+    # filter - so fall back to 0 (show everyone) instead.
+    default_min_minutes = DEFAULT_MIN_MINUTES if minutes_max >= DEFAULT_MIN_MINUTES else 0
     min_minutes_slider = mo.ui.slider(
         start=0,
         stop=minutes_max,
         step=MINUTES_SLIDER_STEP,
-        value=min(DEFAULT_MIN_MINUTES, minutes_max),
+        value=default_min_minutes,
         label="Minimum minutes played",
         show_value=True,
     )
