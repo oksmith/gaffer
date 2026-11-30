@@ -13,6 +13,7 @@ PLAYERS_SCHEMA = [
     "team_name",
     "team_short",
     "position",
+    "status",
     "price",
     "minutes",
     "total_points",
@@ -61,6 +62,7 @@ class Element(BaseModel, frozen=True, extra="ignore"):
     web_name: str
     team: int
     element_type: int
+    status: str
     now_cost: int
     minutes: int
     total_points: int
@@ -113,7 +115,7 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
     players = (
         pl.DataFrame([e.model_dump() for e in bootstrap.elements])
         .rename({"web_name": "name", "team": "team_id", "defensive_contribution": "defcon"})
-        .with_columns((pl.col("now_cost") / 10).alias("price"))
+        .with_columns((pl.col("now_cost") / 10).round(1).alias("price"))  # FPL prices are always whole tenths
         .join(teams, on="team_id", how="left")
         .join(element_types, on="element_type", how="left")
         .with_columns(

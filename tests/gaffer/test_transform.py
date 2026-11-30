@@ -17,6 +17,7 @@ def _element(**overrides: int | str) -> Element:
         "web_name": "Player",
         "team": 10,
         "element_type": 3,
+        "status": "a",
         "now_cost": 55,
         "minutes": 90,
         "total_points": 6,
