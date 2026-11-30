@@ -94,6 +94,8 @@ def _get(
             return response.json()
 
 
+# TODO(oksmith, 2026-11-30): I don't really like the name "bootstrap_static". It refers to an FPL
+# endpoint that probably makes sense for them internally, but it doesn't make much sense to me.
 def bootstrap_static(client: httpx.Client, *, sleep: Callable[[float], None] = time.sleep) -> JSONObject:
     """Contains a summary of players, teams, gameweeks, element types. Used to get element summaries."""
     result = _get(client, "bootstrap-static/", sleep=sleep)

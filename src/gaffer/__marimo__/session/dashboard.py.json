@@ -1,0 +1,87 @@
+{
+  "version": "1",
+  "metadata": {
+    "marimo_version": "0.24.0",
+    "script_metadata_hash": null
+  },
+  "cells": [
+    {
+      "id": "Hbol",
+      "code_hash": "cf094f5709aeb7bc1f0fcd9462c6082a",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "MJUe",
+      "code_hash": "7a2096b8be07fb7abd9e385822c774c9",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/markdown": "<span class=\"markdown prose dark:prose-invert contents\"><h1 id=\"gaffer-player-table\">gaffer \u2014 player table</h1></span>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "vblA",
+      "code_hash": "d2ab3bb62b1fe61464ca0d5973fc2b79",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "bkHC",
+      "code_hash": "6e09592d6c1cac6c86da7d10540cf68a",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<div style='display: flex;flex: 1;flex-direction: row;justify-content: space-between;align-items: normal;flex-wrap: nowrap;gap: 0.5rem'><marimo-ui-element object-id='bkHC-0' random-id='7c15e949-5c7e-f3da-a531-9c4dbf60a6ef'><marimo-dropdown data-initial-value='[&quot;All&quot;]' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003ePosition&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-options='[&quot;All&quot;,&quot;Defender&quot;,&quot;Forward&quot;,&quot;Goalkeeper&quot;,&quot;Midfielder&quot;]' data-allow-select-none='false' data-searchable='false' data-full-width='false' data-disabled='false'></marimo-dropdown></marimo-ui-element><marimo-ui-element object-id='bkHC-1' random-id='2cfbfa9e-d47f-36b8-05b4-46465375a316'><marimo-slider data-initial-value='0' data-label='&quot;&#92;u003cspan class=&#92;&quot;markdown prose dark:prose-invert contents&#92;&quot;&#92;u003e&#92;u003cspan class=&#92;&quot;paragraph&#92;&quot;&#92;u003eMinimum minutes played&#92;u003c/span&#92;u003e&#92;u003c/span&#92;u003e&quot;' data-start='0' data-stop='270' data-step='90' data-steps='[]' data-debounce='false' data-disabled='false' data-orientation='&quot;horizontal&quot;' data-show-value='true' data-include-input='false' data-full-width='false'></marimo-slider></marimo-ui-element></div>"
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "lEQa",
+      "code_hash": "b5a68bbd28cdb8e99d22cf2d2ac2fc13",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/plain": ""
+          }
+        }
+      ],
+      "console": []
+    },
+    {
+      "id": "PKri",
+      "code_hash": "4bca61de0fba29230da338e9499f7800",
+      "outputs": [
+        {
+          "type": "data",
+          "data": {
+            "text/html": "<marimo-ui-element object-id='PKri-0' random-id='d3fbf2ea-f6ca-5f13-1e55-6351fa98e8ef'><marimo-table data-initial-value='[]' data-label='null' data-data='&quot;[{&#92;&quot;name&#92;&quot;:&#92;&quot;Raya&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Goalkeeper&#92;&quot;,&#92;&quot;price&#92;&quot;:6.0,&#92;&quot;minutes&#92;&quot;:270,&#92;&quot;total_points&#92;&quot;:15,&#92;&quot;xg_per_90&#92;&quot;:0.0,&#92;&quot;xa_per_90&#92;&quot;:0.0,&#92;&quot;xgi_per_90&#92;&quot;:0.0,&#92;&quot;defcon_per_90&#92;&quot;:0.0},{&#92;&quot;name&#92;&quot;:&#92;&quot;Arrizabalaga&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Goalkeeper&#92;&quot;,&#92;&quot;price&#92;&quot;:4.9,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Meslier&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Goalkeeper&#92;&quot;,&#92;&quot;price&#92;&quot;:4.9,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Gabriel&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:8.0,&#92;&quot;minutes&#92;&quot;:270,&#92;&quot;total_points&#92;&quot;:15,&#92;&quot;xg_per_90&#92;&quot;:0.16333333333333333,&#92;&quot;xa_per_90&#92;&quot;:0.016666666666666666,&#92;&quot;xgi_per_90&#92;&quot;:0.18000000000000002,&#92;&quot;defcon_per_90&#92;&quot;:7.0},{&#92;&quot;name&#92;&quot;:&#92;&quot;J.Timber&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:6.5,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Saliba&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:6.0,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Lewis-Skelly&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.5,&#92;&quot;minutes&#92;&quot;:226,&#92;&quot;total_points&#92;&quot;:8,&#92;&quot;xg_per_90&#92;&quot;:0.06371681415929203,&#92;&quot;xa_per_90&#92;&quot;:0.09159292035398231,&#92;&quot;xgi_per_90&#92;&quot;:0.15530973451327434,&#92;&quot;defcon_per_90&#92;&quot;:5.575221238938053},{&#92;&quot;name&#92;&quot;:&#92;&quot;Calafiori&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:5.7,&#92;&quot;minutes&#92;&quot;:236,&#92;&quot;total_points&#92;&quot;:22,&#92;&quot;xg_per_90&#92;&quot;:0.22499999999999998,&#92;&quot;xa_per_90&#92;&quot;:0.22118644067796608,&#92;&quot;xgi_per_90&#92;&quot;:0.4461864406779661,&#92;&quot;defcon_per_90&#92;&quot;:3.4322033898305087},{&#92;&quot;name&#92;&quot;:&#92;&quot;Hincapie&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:5.300000000000001,&#92;&quot;minutes&#92;&quot;:32,&#92;&quot;total_points&#92;&quot;:2,&#92;&quot;xg_per_90&#92;&quot;:0.0,&#92;&quot;xa_per_90&#92;&quot;:0.0,&#92;&quot;xgi_per_90&#92;&quot;:0.0,&#92;&quot;defcon_per_90&#92;&quot;:8.4375},{&#92;&quot;name&#92;&quot;:&#92;&quot;White&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:5.5,&#92;&quot;minutes&#92;&quot;:270,&#92;&quot;total_points&#92;&quot;:20,&#92;&quot;xg_per_90&#92;&quot;:0.06,&#92;&quot;xa_per_90&#92;&quot;:0.09666666666666666,&#92;&quot;xgi_per_90&#92;&quot;:0.15666666666666665,&#92;&quot;defcon_per_90&#92;&quot;:5.0},{&#92;&quot;name&#92;&quot;:&#92;&quot;Mosquera&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Defender&#92;&quot;,&#92;&quot;price&#92;&quot;:5.5,&#92;&quot;minutes&#92;&quot;:168,&#92;&quot;total_points&#92;&quot;:12,&#92;&quot;xg_per_90&#92;&quot;:0.0,&#92;&quot;xa_per_90&#92;&quot;:0.005357142857142857,&#92;&quot;xgi_per_90&#92;&quot;:0.005357142857142857,&#92;&quot;defcon_per_90&#92;&quot;:5.357142857142857},{&#92;&quot;name&#92;&quot;:&#92;&quot;Saka&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:9.5,&#92;&quot;minutes&#92;&quot;:246,&#92;&quot;total_points&#92;&quot;:22,&#92;&quot;xg_per_90&#92;&quot;:0.5597560975609757,&#92;&quot;xa_per_90&#92;&quot;:0.12804878048780488,&#92;&quot;xgi_per_90&#92;&quot;:0.6878048780487804,&#92;&quot;defcon_per_90&#92;&quot;:8.048780487804878},{&#92;&quot;name&#92;&quot;:&#92;&quot;Rice&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:7.4,&#92;&quot;minutes&#92;&quot;:241,&#92;&quot;total_points&#92;&quot;:13,&#92;&quot;xg_per_90&#92;&quot;:0.04107883817427385,&#92;&quot;xa_per_90&#92;&quot;:0.12323651452282157,&#92;&quot;xgi_per_90&#92;&quot;:0.1643153526970954,&#92;&quot;defcon_per_90&#92;&quot;:8.96265560165975},{&#92;&quot;name&#92;&quot;:&#92;&quot;Eze&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:6.4,&#92;&quot;minutes&#92;&quot;:59,&#92;&quot;total_points&#92;&quot;:2,&#92;&quot;xg_per_90&#92;&quot;:0.061016949152542375,&#92;&quot;xa_per_90&#92;&quot;:0.10677966101694916,&#92;&quot;xgi_per_90&#92;&quot;:0.16779661016949152,&#92;&quot;defcon_per_90&#92;&quot;:7.627118644067797},{&#92;&quot;name&#92;&quot;:&#92;&quot;&#92;&#92;u00d8degaard&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:6.6000000000000005,&#92;&quot;minutes&#92;&quot;:221,&#92;&quot;total_points&#92;&quot;:24,&#92;&quot;xg_per_90&#92;&quot;:0.4031674208144796,&#92;&quot;xa_per_90&#92;&quot;:0.4276018099547511,&#92;&quot;xgi_per_90&#92;&quot;:0.8307692307692307,&#92;&quot;defcon_per_90&#92;&quot;:6.515837104072398},{&#92;&quot;name&#92;&quot;:&#92;&quot;Madueke&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:6.300000000000001,&#92;&quot;minutes&#92;&quot;:23,&#92;&quot;total_points&#92;&quot;:2,&#92;&quot;xg_per_90&#92;&quot;:0.0,&#92;&quot;xa_per_90&#92;&quot;:0.19565217391304346,&#92;&quot;xgi_per_90&#92;&quot;:0.19565217391304346,&#92;&quot;defcon_per_90&#92;&quot;:11.739130434782608},{&#92;&quot;name&#92;&quot;:&#92;&quot;Merino&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.9,&#92;&quot;minutes&#92;&quot;:46,&#92;&quot;total_points&#92;&quot;:2,&#92;&quot;xg_per_90&#92;&quot;:0.27391304347826084,&#92;&quot;xa_per_90&#92;&quot;:0.03913043478260869,&#92;&quot;xgi_per_90&#92;&quot;:0.31304347826086953,&#92;&quot;defcon_per_90&#92;&quot;:11.739130434782608},{&#92;&quot;name&#92;&quot;:&#92;&quot;Martinelli&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:6.300000000000001,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Zubimendi&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.4,&#92;&quot;minutes&#92;&quot;:50,&#92;&quot;total_points&#92;&quot;:3,&#92;&quot;xg_per_90&#92;&quot;:0.144,&#92;&quot;xa_per_90&#92;&quot;:0.09,&#92;&quot;xgi_per_90&#92;&quot;:0.23399999999999999,&#92;&quot;defcon_per_90&#92;&quot;:16.2},{&#92;&quot;name&#92;&quot;:&#92;&quot;Dowman&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.4,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Nwaneri&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.4,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;F&#92;&#92;u00e1bio Vieira&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.5,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Nelson&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Midfielder&#92;&quot;,&#92;&quot;price&#92;&quot;:5.5,&#92;&quot;minutes&#92;&quot;:0,&#92;&quot;total_points&#92;&quot;:0,&#92;&quot;xg_per_90&#92;&quot;:null,&#92;&quot;xa_per_90&#92;&quot;:null,&#92;&quot;xgi_per_90&#92;&quot;:null,&#92;&quot;defcon_per_90&#92;&quot;:null},{&#92;&quot;name&#92;&quot;:&#92;&quot;Gy&#92;&#92;u00f6keres&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Forward&#92;&quot;,&#92;&quot;price&#92;&quot;:7.300000000000001,&#92;&quot;minutes&#92;&quot;:12,&#92;&quot;total_points&#92;&quot;:1,&#92;&quot;xg_per_90&#92;&quot;:0.0,&#92;&quot;xa_per_90&#92;&quot;:0.0,&#92;&quot;xgi_per_90&#92;&quot;:0.0,&#92;&quot;defcon_per_90&#92;&quot;:7.5},{&#92;&quot;name&#92;&quot;:&#92;&quot;Havertz&#92;&quot;,&#92;&quot;team_short&#92;&quot;:&#92;&quot;ARS&#92;&quot;,&#92;&quot;position&#92;&quot;:&#92;&quot;Forward&#92;&quot;,&#92;&quot;price&#92;&quot;:7.5,&#92;&quot;minutes&#92;&quot;:257,&#92;&quot;total_points&#92;&quot;:16,&#92;&quot;xg_per_90&#92;&quot;:0.18910505836575875,&#92;&quot;xa_per_90&#92;&quot;:0.14007782101167315,&#92;&quot;xgi_per_90&#92;&quot;:0.3291828793774319,&#92;&quot;defcon_per_90&#92;&quot;:2.801556420233463}]&quot;' data-total-rows='654' data-total-columns='10' data-max-columns='50' data-banner-text='&quot;&quot;' data-pagination='true' data-page-size='25' data-field-types='[[&quot;name&quot;,[&quot;string&quot;,&quot;str&quot;]],[&quot;team_short&quot;,[&quot;string&quot;,&quot;str&quot;]],[&quot;position&quot;,[&quot;string&quot;,&quot;str&quot;]],[&quot;price&quot;,[&quot;number&quot;,&quot;f64&quot;]],[&quot;minutes&quot;,[&quot;integer&quot;,&quot;i64&quot;]],[&quot;total_points&quot;,[&quot;integer&quot;,&quot;i64&quot;]],[&quot;xg_per_90&quot;,[&quot;number&quot;,&quot;f64&quot;]],[&quot;xa_per_90&quot;,[&quot;number&quot;,&quot;f64&quot;]],[&quot;xgi_per_90&quot;,[&quot;number&quot;,&quot;f64&quot;]],[&quot;defcon_per_90&quot;,[&quot;number&quot;,&quot;f64&quot;]]]' data-show-filters='true' data-show-download='true' data-show-search='true' data-show-column-summaries='true' data-show-data-types='true' data-show-page-size-selector='true' data-show-column-explorer='true' data-show-chart-builder='true' data-row-headers='[]' data-hidden-columns='[]' data-has-stable-row-id='false' data-lazy='false' data-preload='false'></marimo-table></marimo-ui-element>"
+          }
+        }
+      ],
+      "console": []
+    }
+  ]
+}

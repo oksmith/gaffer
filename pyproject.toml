@@ -38,3 +38,8 @@ exclude = [
 
 [tool.ruff.lint]
 # Add selected ruff rules here. For now use the defaults.
+
+[tool.ruff.lint.per-file-ignores]
+# marimo notebooks display a cell's value via a bare trailing expression, and have
+# nothing to export in their return statement when nothing downstream depends on them.
+"src/gaffer/dashboard.py" = ["B018", "PLR1711"]
