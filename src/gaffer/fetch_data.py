@@ -90,6 +90,8 @@ def _fetch_summaries(
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    logger.info("Starting FPL data fetch")
     with fpl_client.create_client() as client:
         report = fetch_live_fpl_data(client)
     logger.info(f"fetched {report.n_ok} ok, {len(report.failed_ids)} failed")
