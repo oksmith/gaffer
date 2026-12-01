@@ -1,13 +1,24 @@
+import json
+from pathlib import Path
+
+import polars as pl
+import pytest
+
 from gaffer.transform import (
+    PLAYER_HISTORY_SCHEMA,
     PLAYERS_SCHEMA,
     TEAM_FIXTURES_SCHEMA,
     Bootstrap,
     Element,
+    ElementSummary,
     ElementType,
     Fixture,
+    PlayerFixtureStats,
     Team,
+    build_player_history,
     build_players,
     build_team_fixtures,
+    load_player_history,
 )
 
 
@@ -121,3 +132,97 @@ def test_team_fixtures_schema_contract() -> None:
     team_fixtures = build_team_fixtures(fixtures, teams)
 
     assert team_fixtures.columns == TEAM_FIXTURES_SCHEMA
+
+
+def _fixture_stats(**overrides: int | str) -> PlayerFixtureStats:
+    base = {
+        "element": 1,
+        "fixture": 100,
+        "round": 1,
+        "kickoff_time": "2026-08-15T14:00:00Z",
+        "minutes": 90,
+        "starts": 1,
+        "total_points": 6,
+        "goals_scored": 1,
+        "assists": 0,
+        "expected_goals": "0.75",
+        "expected_assists": "0.10",
+        "expected_goal_involvements": "0.85",
+        "defensive_contribution": 4,
+        "bps": 30,  # a real field we don't read, to show it's ignored
+    }
+    base.update(overrides)
+    return PlayerFixtureStats.model_validate(base)
+
+
+def test_player_history_has_one_row_per_player_per_fixture() -> None:
+    summaries = [
+        ElementSummary(history=[_fixture_stats(element=1, fixture=100), _fixture_stats(element=1, fixture=101)]),
+        ElementSummary(history=[_fixture_stats(element=2, fixture=100)]),
+    ]
+
+    history = build_player_history(summaries).sort("player_id", "fixture_id")
+
+    assert history.select("player_id", "fixture_id").rows() == [(1, 100), (1, 101), (2, 100)]
+
+
+def test_player_history_renames_fields_to_match_other_frames() -> None:
+    summaries = [ElementSummary(history=[_fixture_stats(element=7, fixture=55, round=3, defensive_contribution=9)])]
+
+    row = build_player_history(summaries).row(0, named=True)
+
+    assert row["player_id"] == 7
+    assert row["fixture_id"] == 55
+    assert row["gameweek"] == 3
+    assert row["defcon"] == 9
+
+
+def test_player_history_casts_expected_stat_strings_to_float() -> None:
+    summaries = [ElementSummary(history=[_fixture_stats(expected_goals="0.75")])]
+
+    history = build_player_history(summaries)
+
+    assert history["expected_goals"].to_list() == [0.75]
+
+
+def test_player_history_kickoff_time_is_a_utc_datetime() -> None:
+    summaries = [ElementSummary(history=[_fixture_stats(kickoff_time="2026-08-15T14:00:00Z")])]
+
+    history = build_player_history(summaries)
+
+    assert history.schema["kickoff_time"] == pl.Datetime("us", "UTC")
+
+
+def test_player_history_is_empty_with_full_schema_before_any_fixture_is_played() -> None:
+    history = build_player_history([ElementSummary(history=[]), ElementSummary(history=[])])
+
+    assert history.height == 0
+    assert history.columns == PLAYER_HISTORY_SCHEMA
+    assert history.schema["kickoff_time"] == pl.Datetime("us", "UTC")
+
+
+def test_player_history_schema_contract() -> None:
+    history = build_player_history([ElementSummary(history=[_fixture_stats()])])
+
+    assert history.columns == PLAYER_HISTORY_SCHEMA
+
+
+def test_player_history_rejects_a_history_row_missing_a_field() -> None:
+    with pytest.raises(ValueError, match="starts"):
+        PlayerFixtureStats.model_validate({"element": 1, "fixture": 100})
+
+
+def test_load_player_history_reads_summaries_keyed_by_player_id(tmp_path: Path) -> None:
+    raw = {"7": {"history": [_fixture_stats(element=7).model_dump(mode="json")], "fixtures": []}}
+    (tmp_path / "element_summaries.json").write_text(json.dumps(raw), encoding="utf-8")
+
+    history = load_player_history(tmp_path)
+
+    assert history["player_id"].to_list() == [7]
+
+
+def test_load_player_history_rejects_a_non_object_file(tmp_path: Path) -> None:
+    (tmp_path / "element_summaries.json").write_text("[]", encoding="utf-8")
+
+    with pytest.raises(TypeError, match="expected a JSON object from element_summaries.json, got list"):
+        load_player_history(tmp_path)
