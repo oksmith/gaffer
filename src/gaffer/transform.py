@@ -8,6 +8,7 @@ from gaffer import storage
 from gaffer.config import RAW_DIR
 
 _XG_STAT_DECIMALS = 4
+_FULL_APPEARANCE_MINUTES = 60  # FPL awards its full appearance points from 60 minutes
 
 PLAYERS_SCHEMA = [
     "id",
@@ -46,6 +47,19 @@ PLAYER_HISTORY_SCHEMA = [
     "expected_assists",
     "expected_goal_involvements",
     "defcon",
+]
+
+FORM_SCHEMA = [
+    "player_id",
+    "form_fixtures",
+    "form_minutes",
+    "form_starts",
+    "form_60_plus",
+    "form_points",
+    "form_xg_per_90",
+    "form_xa_per_90",
+    "form_xgi_per_90",
+    "form_defcon_per_90",
 ]
 
 TEAM_FIXTURES_SCHEMA = [
@@ -249,6 +263,37 @@ def build_player_history(summaries: list[ElementSummary]) -> pl.DataFrame:
         }
     )
     return history.select(PLAYER_HISTORY_SCHEMA)
+
+
+def build_form(history: pl.DataFrame, last_n: int) -> pl.DataFrame:
+    """One row per player: totals and per-90s over that player's last `last_n` fixtures."""
+    if last_n < 1:
+        raise ValueError(f"last_n must be at least 1, got {last_n}")
+
+    recency = pl.col("kickoff_time").rank("ordinal", descending=True).over("player_id")
+    minutes = pl.col("form_minutes")
+    form = (
+        history.filter(recency <= last_n)
+        .group_by("player_id")
+        .agg(
+            pl.len().alias("form_fixtures"),
+            pl.col("minutes").sum().alias("form_minutes"),
+            pl.col("starts").sum().alias("form_starts"),
+            (pl.col("minutes") >= _FULL_APPEARANCE_MINUTES).sum().alias("form_60_plus"),
+            pl.col("total_points").sum().alias("form_points"),
+            pl.col("expected_goals").sum(),
+            pl.col("expected_assists").sum(),
+            pl.col("expected_goal_involvements").sum(),
+            pl.col("defcon").sum(),
+        )
+        .with_columns(
+            _per_90(pl.col("expected_goals"), minutes).round(_XG_STAT_DECIMALS).alias("form_xg_per_90"),
+            _per_90(pl.col("expected_assists"), minutes).round(_XG_STAT_DECIMALS).alias("form_xa_per_90"),
+            _per_90(pl.col("expected_goal_involvements"), minutes).round(_XG_STAT_DECIMALS).alias("form_xgi_per_90"),
+            _per_90(pl.col("defcon"), minutes).alias("form_defcon_per_90"),
+        )
+    )
+    return form.select(FORM_SCHEMA)
 
 
 def load_players(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
