@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 
 from gaffer.transform import (
+    FORM_SCHEMA,
     PLAYER_HISTORY_SCHEMA,
     PLAYERS_SCHEMA,
     TEAM_FIXTURES_SCHEMA,
@@ -15,6 +16,7 @@ from gaffer.transform import (
     Fixture,
     PlayerFixtureStats,
     Team,
+    build_form,
     build_player_history,
     build_players,
     build_team_fixtures,
@@ -226,3 +228,104 @@ def test_load_player_history_rejects_a_non_object_file(tmp_path: Path) -> None:
 
     with pytest.raises(TypeError, match="expected a JSON object from element_summaries.json, got list"):
         load_player_history(tmp_path)
+
+
+def _history(*stats: PlayerFixtureStats) -> pl.DataFrame:
+    return build_player_history([ElementSummary(history=list(stats))])
+
+
+def _kickoff(day: int) -> str:
+    return f"2026-09-{day:02d}T15:00:00Z"
+
+
+def test_form_uses_each_players_most_recent_fixtures_by_kickoff_not_input_order() -> None:
+    history = _history(
+        _fixture_stats(fixture=103, kickoff_time=_kickoff(3), total_points=3),
+        _fixture_stats(fixture=101, kickoff_time=_kickoff(1), total_points=100),
+        _fixture_stats(fixture=102, kickoff_time=_kickoff(2), total_points=2),
+    )
+
+    form = build_form(history, last_n=2)
+
+    assert form["form_points"].to_list() == [5]
+
+
+def test_form_windows_each_player_independently() -> None:
+    history = _history(
+        _fixture_stats(element=1, fixture=101, kickoff_time=_kickoff(1), minutes=10),
+        _fixture_stats(element=1, fixture=102, kickoff_time=_kickoff(2), minutes=20),
+        _fixture_stats(element=2, fixture=101, kickoff_time=_kickoff(1), minutes=30),
+        _fixture_stats(element=2, fixture=102, kickoff_time=_kickoff(2), minutes=40),
+    )
+
+    form = build_form(history, last_n=1).sort("player_id")
+
+    assert form.select("player_id", "form_minutes").rows() == [(1, 20), (2, 40)]
+
+
+def test_form_uses_all_available_fixtures_when_history_is_shorter_than_window() -> None:
+    history = _history(_fixture_stats(fixture=101, kickoff_time=_kickoff(1), minutes=90))
+
+    row = build_form(history, last_n=5).row(0, named=True)
+
+    assert row["form_fixtures"] == 1
+    assert row["form_minutes"] == 90
+
+
+def test_form_counts_starts_and_60_minute_appearances() -> None:
+    history = _history(
+        _fixture_stats(fixture=101, kickoff_time=_kickoff(1), starts=1, minutes=90),
+        _fixture_stats(fixture=102, kickoff_time=_kickoff(2), starts=1, minutes=59),
+        _fixture_stats(fixture=103, kickoff_time=_kickoff(3), starts=0, minutes=60),
+        _fixture_stats(fixture=104, kickoff_time=_kickoff(4), starts=0, minutes=12),
+    )
+
+    row = build_form(history, last_n=4).row(0, named=True)
+
+    assert row["form_starts"] == 2
+    assert row["form_60_plus"] == 2
+
+
+def test_form_per_90s_are_over_the_window_and_rounded_to_4dp() -> None:
+    history = _history(
+        _fixture_stats(fixture=101, kickoff_time=_kickoff(1), minutes=90, expected_goals="5.00"),
+        _fixture_stats(fixture=102, kickoff_time=_kickoff(2), minutes=45, expected_goals="0.50"),
+        _fixture_stats(fixture=103, kickoff_time=_kickoff(3), minutes=32, expected_goals="0.50"),
+    )
+
+    form = build_form(history, last_n=2)
+
+    assert form["form_xg_per_90"].to_list() == [1.1688]  # 1.00 / (77 / 90), rounded
+
+
+def test_form_per_90s_are_null_when_no_minutes_played_in_window() -> None:
+    history = _history(
+        _fixture_stats(fixture=101, kickoff_time=_kickoff(1), minutes=90),
+        _fixture_stats(fixture=102, kickoff_time=_kickoff(2), minutes=0, expected_goals="0.00"),
+    )
+
+    row = build_form(history, last_n=1).row(0, named=True)
+
+    assert row["form_xg_per_90"] is None
+    assert row["form_xa_per_90"] is None
+    assert row["form_xgi_per_90"] is None
+    assert row["form_defcon_per_90"] is None
+
+
+def test_form_is_empty_with_full_schema_before_any_fixture_is_played() -> None:
+    form = build_form(build_player_history([]), last_n=5)
+
+    assert form.height == 0
+    assert form.columns == FORM_SCHEMA
+
+
+def test_form_schema_contract() -> None:
+    form = build_form(_history(_fixture_stats()), last_n=5)
+
+    assert form.columns == FORM_SCHEMA
+
+
+@pytest.mark.parametrize("last_n", [0, -1])
+def test_form_rejects_a_window_smaller_than_one_fixture(last_n: int) -> None:
+    with pytest.raises(ValueError, match=f"last_n must be at least 1, got {last_n}"):
+        build_form(_history(_fixture_stats()), last_n=last_n)
