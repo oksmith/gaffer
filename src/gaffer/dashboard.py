@@ -16,17 +16,24 @@ def _():
     MINUTES_SLIDER_STEP = 90  # one full match
     DEFAULT_MIN_MINUTES = 270  # three full matches
     PRICE_FORMAT = "{:.1f}"  # FPL prices are always whole tenths
+    MIN_FORM_WINDOW = 1
+    MAX_FORM_WINDOW = 8
+    DEFAULT_FORM_WINDOW = 5
+    SEASON_STATS = "Season"
+    FORM_STATS = "Last N fixtures"
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
     RED_STATUSES = frozenset({"i", "s", "u", "n"})
     YELLOW_STATUSES = frozenset({"d"})
 
-    DISPLAY_COLUMNS = [
+    IDENTITY_COLUMNS = [
         "name",
         "team_short",
         "position",
         "price",
+    ]
+    SEASON_STAT_COLUMNS = [
         "minutes",
         "total_points",
         "xg_per_90",
@@ -34,13 +41,31 @@ def _():
         "xgi_per_90",
         "defcon_per_90",
     ]
+    FORM_STAT_COLUMNS = [
+        "form_fixtures",
+        "form_minutes",
+        "form_starts",
+        "form_60_plus",
+        "form_points",
+        "form_xg_per_90",
+        "form_xa_per_90",
+        "form_xgi_per_90",
+        "form_defcon_per_90",
+    ]
     return (
         ALL_POSITIONS,
+        DEFAULT_FORM_WINDOW,
         DEFAULT_MIN_MINUTES,
-        DISPLAY_COLUMNS,
+        FORM_STATS,
+        FORM_STAT_COLUMNS,
+        IDENTITY_COLUMNS,
+        MAX_FORM_WINDOW,
         MINUTES_SLIDER_STEP,
+        MIN_FORM_WINDOW,
         PRICE_FORMAT,
         RED_STATUSES,
+        SEASON_STATS,
+        SEASON_STAT_COLUMNS,
         TABLE_PAGE_SIZE,
         YELLOW_STATUSES,
         mo,
@@ -60,7 +85,31 @@ def _(mo):
 @app.cell
 def _(transform):
     players = transform.load_players()
-    return (players,)
+    player_history = transform.load_player_history()
+    return player_history, players
+
+
+@app.cell
+def _(DEFAULT_FORM_WINDOW, FORM_STATS, MAX_FORM_WINDOW, MIN_FORM_WINDOW, SEASON_STATS, mo):
+    stats_radio = mo.ui.radio(options=[FORM_STATS, SEASON_STATS], value=FORM_STATS, label="Stats", inline=True)
+    form_window_slider = mo.ui.slider(
+        start=MIN_FORM_WINDOW,
+        stop=MAX_FORM_WINDOW,
+        value=DEFAULT_FORM_WINDOW,
+        label="Form window (last N fixtures)",
+        show_value=True,
+    )
+    view_controls = mo.hstack([stats_radio, form_window_slider], justify="start")
+    view_controls
+    return form_window_slider, stats_radio
+
+
+@app.cell
+def _(form_window_slider, player_history, players, transform):
+    form = transform.build_form(player_history, last_n=form_window_slider.value)
+    # Left join so a player with no fixture history yet stays in the table with null form stats.
+    players_with_form = players.join(form, left_on="id", right_on="player_id", how="left")
+    return (players_with_form,)
 
 
 @app.cell
@@ -100,10 +149,10 @@ def _(
     hide_yellow_checkbox,
     min_minutes_slider,
     pl,
-    players,
+    players_with_form,
     position_dropdown,
 ):
-    filtered = players
+    filtered = players_with_form
     if position_dropdown.value != ALL_POSITIONS:
         filtered = filtered.filter(pl.col("position") == position_dropdown.value)
     filtered = filtered.filter(pl.col("minutes") >= min_minutes_slider.value)
@@ -115,9 +164,20 @@ def _(
 
 
 @app.cell
-def _(DISPLAY_COLUMNS, PRICE_FORMAT, TABLE_PAGE_SIZE, filtered, mo):
+def _(
+    FORM_STATS,
+    FORM_STAT_COLUMNS,
+    IDENTITY_COLUMNS,
+    PRICE_FORMAT,
+    SEASON_STAT_COLUMNS,
+    TABLE_PAGE_SIZE,
+    filtered,
+    mo,
+    stats_radio,
+):
+    stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
     table = mo.ui.table(
-        filtered.select(DISPLAY_COLUMNS),
+        filtered.select(IDENTITY_COLUMNS + stat_columns),
         selection=None,
         page_size=TABLE_PAGE_SIZE,
         format_mapping={"price": PRICE_FORMAT},
