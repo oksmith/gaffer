@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 import polars as pl
@@ -29,6 +30,22 @@ PLAYERS_SCHEMA = [
     "xa_per_90",
     "xgi_per_90",
     "defcon_per_90",
+]
+
+PLAYER_HISTORY_SCHEMA = [
+    "player_id",
+    "fixture_id",
+    "gameweek",
+    "kickoff_time",
+    "minutes",
+    "starts",
+    "total_points",
+    "goals_scored",
+    "assists",
+    "expected_goals",
+    "expected_assists",
+    "expected_goal_involvements",
+    "defcon",
 ]
 
 TEAM_FIXTURES_SCHEMA = [
@@ -95,7 +112,48 @@ class Fixture(BaseModel, frozen=True, extra="ignore"):
     finished: bool
 
 
+class PlayerFixtureStats(BaseModel, frozen=True, extra="ignore"):
+    """The fields we read off each entry in an element-summary's history."""
+
+    element: int
+    fixture: int
+    round: int
+    kickoff_time: datetime
+    minutes: int
+    starts: int
+    total_points: int
+    goals_scored: int
+    assists: int
+    expected_goals: float
+    expected_assists: float
+    expected_goal_involvements: float
+    defensive_contribution: int
+
+
+class ElementSummary(BaseModel, frozen=True, extra="ignore"):
+    """Envelope for the element-summary fields `build_player_history` reads."""
+
+    history: list[PlayerFixtureStats]
+
+
 _fixtures_adapter = TypeAdapter(list[Fixture])
+_element_summaries_adapter = TypeAdapter(dict[int, ElementSummary])
+
+_PLAYER_FIXTURE_STATS_DTYPES: dict[str, pl.DataType] = {
+    "element": pl.Int64(),
+    "fixture": pl.Int64(),
+    "round": pl.Int64(),
+    "kickoff_time": pl.Datetime("us", "UTC"),
+    "minutes": pl.Int64(),
+    "starts": pl.Int64(),
+    "total_points": pl.Int64(),
+    "goals_scored": pl.Int64(),
+    "assists": pl.Int64(),
+    "expected_goals": pl.Float64(),
+    "expected_assists": pl.Float64(),
+    "expected_goal_involvements": pl.Float64(),
+    "defensive_contribution": pl.Int64(),
+}
 
 
 def _per_90(stat: pl.Expr, minutes: pl.Expr) -> pl.Expr:
@@ -177,6 +235,22 @@ def build_team_fixtures(fixtures: list[Fixture], teams: list[Team]) -> pl.DataFr
     return pl.concat([home, away]).join(opponent_names, on="opponent_id", how="left").select(TEAM_FIXTURES_SCHEMA)
 
 
+def build_player_history(summaries: list[ElementSummary]) -> pl.DataFrame:
+    """One row per player per fixture they were registered for, including 0-minute ones."""
+    rows = []
+    for summary in summaries:
+        rows.extend(stats.model_dump() for stats in summary.history)
+    history = pl.DataFrame(rows, schema=_PLAYER_FIXTURE_STATS_DTYPES).rename(
+        {
+            "element": "player_id",
+            "fixture": "fixture_id",
+            "round": "gameweek",
+            "defensive_contribution": "defcon",
+        }
+    )
+    return history.select(PLAYER_HISTORY_SCHEMA)
+
+
 def load_players(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
     raw = storage.load_raw("bootstrap", raw_dir)
     if not isinstance(raw, dict):
@@ -194,3 +268,11 @@ def load_team_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
     bootstrap = Bootstrap.model_validate(raw_bootstrap)
     fixtures = _fixtures_adapter.validate_python(raw_fixtures)
     return build_team_fixtures(fixtures, bootstrap.teams)
+
+
+def load_player_history(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    raw = storage.load_raw("element_summaries", raw_dir)
+    if not isinstance(raw, dict):
+        raise TypeError(f"expected a JSON object from element_summaries.json, got {type(raw).__name__}")
+    summaries = _element_summaries_adapter.validate_python(raw)
+    return build_player_history(list(summaries.values()))
