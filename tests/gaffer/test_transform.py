@@ -329,3 +329,18 @@ def test_form_schema_contract() -> None:
 def test_form_rejects_a_window_smaller_than_one_fixture(last_n: int) -> None:
     with pytest.raises(ValueError, match=f"last_n must be at least 1, got {last_n}"):
         build_form(_history(_fixture_stats()), last_n=last_n)
+
+
+def test_defcon_per_90_is_rounded_to_4dp() -> None:
+    bootstrap = _bootstrap([_element(id=1, minutes=77, defensive_contribution=1)])
+    players = build_players(bootstrap)
+
+    assert players["defcon_per_90"].to_list() == [1.1688]  # 1 / (77 / 90), rounded
+
+
+def test_form_defcon_per_90_is_rounded_to_4dp() -> None:
+    history = _history(_fixture_stats(fixture=101, kickoff_time=_kickoff(1), minutes=77, defensive_contribution=1))
+
+    form = build_form(history, last_n=1)
+
+    assert form["form_defcon_per_90"].to_list() == [1.1688]  # 1 / (77 / 90), rounded

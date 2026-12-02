@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.24.0"
-app = marimo.App(width="medium")
+app = marimo.App(width="full")
 
 
 @app.cell
@@ -21,6 +21,7 @@ def _():
     DEFAULT_FORM_WINDOW = 5
     SEASON_STATS = "Season"
     FORM_STATS = "Last N fixtures"
+    FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
@@ -42,7 +43,6 @@ def _():
         "defcon_per_90",
     ]
     FORM_STAT_COLUMNS = [
-        "form_fixtures",
         "form_minutes",
         "form_starts",
         "form_60_plus",
@@ -56,6 +56,7 @@ def _():
         ALL_POSITIONS,
         DEFAULT_FORM_WINDOW,
         DEFAULT_MIN_MINUTES,
+        FORM_COLUMN_PREFIX,
         FORM_STATS,
         FORM_STAT_COLUMNS,
         IDENTITY_COLUMNS,
@@ -105,6 +106,28 @@ def _(DEFAULT_FORM_WINDOW, FORM_STATS, MAX_FORM_WINDOW, MIN_FORM_WINDOW, SEASON_
 
 
 @app.cell
+def _(form_window_slider, mo):
+    # Bounded by the form window, since a player can't start more fixtures than the window holds.
+    min_starts_slider = mo.ui.slider(
+        start=0,
+        stop=form_window_slider.value,
+        value=0,
+        label="Minimum starts in last N",
+        show_value=True,
+    )
+    min_60_plus_slider = mo.ui.slider(
+        start=0,
+        stop=form_window_slider.value,
+        value=0,
+        label="Minimum 60+ minute appearances in last N",
+        show_value=True,
+    )
+    nailed_controls = mo.hstack([min_starts_slider, min_60_plus_slider], justify="start")
+    nailed_controls
+    return min_60_plus_slider, min_starts_slider
+
+
+@app.cell
 def _(form_window_slider, player_history, players, transform):
     form = transform.build_form(player_history, last_n=form_window_slider.value)
     # Left join so a player with no fixture history yet stays in the table with null form stats.
@@ -147,7 +170,9 @@ def _(
     YELLOW_STATUSES,
     hide_red_checkbox,
     hide_yellow_checkbox,
+    min_60_plus_slider,
     min_minutes_slider,
+    min_starts_slider,
     pl,
     players_with_form,
     position_dropdown,
@@ -160,11 +185,17 @@ def _(
         filtered = filtered.filter(~pl.col("status").is_in(RED_STATUSES))
     if hide_yellow_checkbox.value:
         filtered = filtered.filter(~pl.col("status").is_in(YELLOW_STATUSES))
+    # Only filter when switched on, so players with no fixture history (null form stats) aren't dropped at 0.
+    if min_starts_slider.value > 0:
+        filtered = filtered.filter(pl.col("form_starts") >= min_starts_slider.value)
+    if min_60_plus_slider.value > 0:
+        filtered = filtered.filter(pl.col("form_60_plus") >= min_60_plus_slider.value)
     return (filtered,)
 
 
 @app.cell
 def _(
+    FORM_COLUMN_PREFIX,
     FORM_STATS,
     FORM_STAT_COLUMNS,
     IDENTITY_COLUMNS,
@@ -176,8 +207,11 @@ def _(
     stats_radio,
 ):
     stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
+    displayed = filtered.select(IDENTITY_COLUMNS + stat_columns).rename(
+        lambda column: column.removeprefix(FORM_COLUMN_PREFIX)
+    )
     table = mo.ui.table(
-        filtered.select(IDENTITY_COLUMNS + stat_columns),
+        displayed,
         selection=None,
         page_size=TABLE_PAGE_SIZE,
         format_mapping={"price": PRICE_FORMAT},

@@ -7,7 +7,7 @@ from pydantic import BaseModel, TypeAdapter
 from gaffer import storage
 from gaffer.config import RAW_DIR
 
-_XG_STAT_DECIMALS = 4
+_STAT_DECIMALS = 4
 _FULL_APPEARANCE_MINUTES = 60  # FPL awards its full appearance points from 60 minutes
 
 PLAYERS_SCHEMA = [
@@ -206,7 +206,8 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
                 "xg_per_90",
                 "xa_per_90",
                 "xgi_per_90",
-            ).round(_XG_STAT_DECIMALS)
+                "defcon_per_90",
+            ).round(_STAT_DECIMALS)
         )
     )
     return players.select(PLAYERS_SCHEMA)
@@ -287,10 +288,10 @@ def build_form(history: pl.DataFrame, last_n: int) -> pl.DataFrame:
             pl.col("defcon").sum(),
         )
         .with_columns(
-            _per_90(pl.col("expected_goals"), minutes).round(_XG_STAT_DECIMALS).alias("form_xg_per_90"),
-            _per_90(pl.col("expected_assists"), minutes).round(_XG_STAT_DECIMALS).alias("form_xa_per_90"),
-            _per_90(pl.col("expected_goal_involvements"), minutes).round(_XG_STAT_DECIMALS).alias("form_xgi_per_90"),
-            _per_90(pl.col("defcon"), minutes).alias("form_defcon_per_90"),
+            _per_90(pl.col("expected_goals"), minutes).round(_STAT_DECIMALS).alias("form_xg_per_90"),
+            _per_90(pl.col("expected_assists"), minutes).round(_STAT_DECIMALS).alias("form_xa_per_90"),
+            _per_90(pl.col("expected_goal_involvements"), minutes).round(_STAT_DECIMALS).alias("form_xgi_per_90"),
+            _per_90(pl.col("defcon"), minutes).round(_STAT_DECIMALS).alias("form_defcon_per_90"),
         )
     )
     return form.select(FORM_SCHEMA)
