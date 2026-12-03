@@ -13,13 +13,16 @@ from gaffer.transform import (
     Element,
     ElementSummary,
     ElementType,
+    Event,
     Fixture,
     PlayerFixtureStats,
     Team,
+    build_fixture_strip,
     build_form,
     build_player_history,
     build_players,
     build_team_fixtures,
+    load_fixture_strip,
     load_player_history,
 )
 
@@ -54,7 +57,7 @@ def _bootstrap(
     teams: list[Team] = _TEAMS,
     element_types: list[ElementType] = _ELEMENT_TYPES,
 ) -> Bootstrap:
-    return Bootstrap(elements=elements, teams=teams, element_types=element_types)
+    return Bootstrap(elements=elements, teams=teams, element_types=element_types, events=[])
 
 
 def test_expected_stat_strings_are_cast_to_float_and_sort_numerically() -> None:
@@ -344,3 +347,126 @@ def test_form_defcon_per_90_is_rounded_to_4dp() -> None:
     form = build_form(history, last_n=1)
 
     assert form["form_defcon_per_90"].to_list() == [1.1688]  # 1 / (77 / 90), rounded
+
+
+_STRIP_TEAMS = [
+    Team(id=1, name="Arsenal", short_name="ARS"),
+    Team(id=2, name="Bournemouth", short_name="BOU"),
+    Team(id=3, name="Chelsea", short_name="CHE"),
+]
+
+
+def _fixture(*, event: int | None, home: int, away: int, home_difficulty: int = 3, away_difficulty: int = 3) -> Fixture:
+    return Fixture(
+        event=event,
+        team_h=home,
+        team_a=away,
+        team_h_difficulty=home_difficulty,
+        team_a_difficulty=away_difficulty,
+        finished=False,
+    )
+
+
+def _strip(fixtures: list[Fixture], *, first_gameweek: int = 14, gameweek_count: int = 2) -> pl.DataFrame:
+    team_fixtures = build_team_fixtures(fixtures, _STRIP_TEAMS)
+    return build_fixture_strip(team_fixtures, first_gameweek=first_gameweek, gameweek_count=gameweek_count)
+
+
+def _cell(strip: pl.DataFrame, *, team_id: int, column: str) -> dict[str, object] | None:
+    return strip.filter(pl.col("team_id") == team_id)[column].item()
+
+
+def test_fixture_strip_has_a_column_per_gameweek_from_the_first() -> None:
+    strip = _strip([_fixture(event=14, home=1, away=2)], first_gameweek=14, gameweek_count=3)
+
+    assert strip.columns == ["team_id", "GW14", "GW15", "GW16"]
+
+
+def test_fixture_strip_labels_venue_and_keeps_each_teams_own_difficulty() -> None:
+    strip = _strip([_fixture(event=14, home=1, away=2, home_difficulty=2, away_difficulty=5)])
+
+    assert _cell(strip, team_id=1, column="GW14") == {"label": "BOU (H)", "difficulty": 2}
+    assert _cell(strip, team_id=2, column="GW14") == {"label": "ARS (A)", "difficulty": 5}
+
+
+def test_fixture_strip_leaves_a_blank_gameweek_empty() -> None:
+    strip = _strip([_fixture(event=14, home=1, away=2), _fixture(event=15, home=2, away=3)])
+
+    assert _cell(strip, team_id=1, column="GW15") is None
+
+
+def test_fixture_strip_shows_both_double_gameweek_fixtures_coloured_by_the_easier() -> None:
+    strip = _strip(
+        [
+            _fixture(event=14, home=1, away=3, home_difficulty=4),
+            _fixture(event=14, home=2, away=1, away_difficulty=2),
+        ]
+    )
+
+    assert _cell(strip, team_id=1, column="GW14") == {"label": "BOU (A), CHE (H)", "difficulty": 2}
+
+
+def test_fixture_strip_ignores_fixtures_outside_the_window_and_unscheduled_ones() -> None:
+    strip = _strip(
+        [
+            _fixture(event=13, home=1, away=2),
+            _fixture(event=16, home=1, away=2),
+            _fixture(event=None, home=1, away=3),
+            _fixture(event=14, home=2, away=3),
+        ]
+    )
+
+    assert _cell(strip, team_id=1, column="GW14") is None
+    assert _cell(strip, team_id=1, column="GW15") is None
+
+
+def test_fixture_strip_keeps_columns_past_the_last_scheduled_gameweek() -> None:
+    strip = _strip([_fixture(event=38, home=1, away=2)], first_gameweek=38, gameweek_count=3)
+
+    assert strip.columns == ["team_id", "GW38", "GW39", "GW40"]
+    assert _cell(strip, team_id=1, column="GW39") is None
+
+
+def test_fixture_strip_gives_every_team_a_row_even_with_no_fixtures_in_the_window() -> None:
+    strip = _strip([_fixture(event=1, home=1, away=2)], first_gameweek=14, gameweek_count=2)
+
+    assert strip["team_id"].sort().to_list() == [1, 2]
+    assert strip.columns == ["team_id", "GW14", "GW15"]
+    assert strip["GW14"].null_count() == 2
+
+
+@pytest.mark.parametrize("gameweek_count", [0, -1])
+def test_fixture_strip_rejects_fewer_than_one_gameweek(gameweek_count: int) -> None:
+    with pytest.raises(ValueError, match=f"gameweek_count must be at least 1, got {gameweek_count}"):
+        _strip([_fixture(event=14, home=1, away=2)], gameweek_count=gameweek_count)
+
+
+def _write_raw(raw_dir: Path, *, events: list[Event], fixtures: list[Fixture]) -> None:
+    bootstrap = {
+        "elements": [],
+        "teams": [t.model_dump() for t in _STRIP_TEAMS],
+        "element_types": [],
+        "events": [e.model_dump() for e in events],
+    }
+    (raw_dir / "bootstrap.json").write_text(json.dumps(bootstrap), encoding="utf-8")
+    (raw_dir / "fixtures.json").write_text(json.dumps([f.model_dump() for f in fixtures]), encoding="utf-8")
+
+
+def test_load_fixture_strip_starts_from_fpls_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(
+        tmp_path,
+        events=[Event(id=13, is_next=False), Event(id=14, is_next=True)],
+        fixtures=[_fixture(event=13, home=1, away=2), _fixture(event=14, home=1, away=3)],
+    )
+
+    strip = load_fixture_strip(tmp_path)
+
+    assert strip.columns[1] == "GW14"
+    assert _cell(strip, team_id=1, column="GW14") == {"label": "CHE (H)", "difficulty": 3}
+
+
+def test_load_fixture_strip_rejects_a_season_with_no_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(tmp_path, events=[Event(id=38, is_next=False)], fixtures=[])
+
+    with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
+        load_fixture_strip(tmp_path)

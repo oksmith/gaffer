@@ -8,6 +8,7 @@ from gaffer import storage
 from gaffer.config import RAW_DIR
 
 _STAT_DECIMALS = 4
+_FIXTURE_STRIP_GAMEWEEKS = 5
 _FULL_APPEARANCE_MINUTES = 60  # FPL awards its full appearance points from 60 minutes
 
 PLAYERS_SCHEMA = [
@@ -107,12 +108,20 @@ class Element(BaseModel, frozen=True, extra="ignore"):
     defensive_contribution: int
 
 
+class Event(BaseModel, frozen=True, extra="ignore"):
+    """The fields we read off each bootstrap-static event (gameweek)."""
+
+    id: int
+    is_next: bool
+
+
 class Bootstrap(BaseModel, frozen=True, extra="ignore"):
-    """Envelope for the bootstrap-static fields `build_players` reads."""
+    """Envelope for the bootstrap-static fields we read."""
 
     elements: list[Element]
     teams: list[Team]
     element_types: list[ElementType]
+    events: list[Event]
 
 
 class Fixture(BaseModel, frozen=True, extra="ignore"):
@@ -297,23 +306,63 @@ def build_form(history: pl.DataFrame, last_n: int) -> pl.DataFrame:
     return form.select(FORM_SCHEMA)
 
 
-def load_players(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+def build_fixture_strip(team_fixtures: pl.DataFrame, first_gameweek: int, gameweek_count: int) -> pl.DataFrame:
+    """One row per team, with a `GW<n>` column of {label, difficulty} per gameweek; null for a blank."""
+    if gameweek_count < 1:
+        raise ValueError(f"gameweek_count must be at least 1, got {gameweek_count}")
+    gameweeks = range(first_gameweek, first_gameweek + gameweek_count)
+
+    venue = pl.when(pl.col("is_home")).then(pl.lit("H")).otherwise(pl.lit("A"))
+    # A double gameweek shows both fixtures but takes the easier difficulty.
+    cells = (
+        team_fixtures.filter(pl.col("gameweek").is_in(gameweeks))
+        .with_columns(pl.format("{} ({})", "opponent_short", venue).alias("label"))
+        .group_by("team_id", "gameweek")
+        .agg(pl.col("label").sort().str.join(", "), pl.col("difficulty").min())
+        .select("team_id", "gameweek", pl.struct("label", "difficulty").alias("fixture"))
+    )
+
+    strip = team_fixtures.select("team_id").unique().sort("team_id")
+    for gameweek in gameweeks:
+        column = cells.filter(pl.col("gameweek") == gameweek).select(
+            "team_id", pl.col("fixture").alias(f"GW{gameweek}")
+        )
+        strip = strip.join(column, on="team_id", how="left")
+    return strip
+
+
+def _load_bootstrap(raw_dir: Path) -> Bootstrap:
     raw = storage.load_raw("bootstrap", raw_dir)
     if not isinstance(raw, dict):
         raise TypeError(f"expected a JSON object from bootstrap.json, got {type(raw).__name__}")
-    return build_players(Bootstrap.model_validate(raw))
+    return Bootstrap.model_validate(raw)
+
+
+def _load_team_fixtures(bootstrap: Bootstrap, raw_dir: Path) -> pl.DataFrame:
+    raw = storage.load_raw("fixtures", raw_dir)
+    if not isinstance(raw, list):
+        raise TypeError(f"expected a JSON array from fixtures.json, got {type(raw).__name__}")
+    return build_team_fixtures(_fixtures_adapter.validate_python(raw), bootstrap.teams)
+
+
+def load_players(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    return build_players(_load_bootstrap(raw_dir))
 
 
 def load_team_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
-    raw_bootstrap = storage.load_raw("bootstrap", raw_dir)
-    raw_fixtures = storage.load_raw("fixtures", raw_dir)
-    if not isinstance(raw_bootstrap, dict):
-        raise TypeError(f"expected a JSON object from bootstrap.json, got {type(raw_bootstrap).__name__}")
-    if not isinstance(raw_fixtures, list):
-        raise TypeError(f"expected a JSON array from fixtures.json, got {type(raw_fixtures).__name__}")
-    bootstrap = Bootstrap.model_validate(raw_bootstrap)
-    fixtures = _fixtures_adapter.validate_python(raw_fixtures)
-    return build_team_fixtures(fixtures, bootstrap.teams)
+    return _load_team_fixtures(_load_bootstrap(raw_dir), raw_dir)
+
+
+def load_fixture_strip(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    bootstrap = _load_bootstrap(raw_dir)
+    next_gameweeks = [event.id for event in bootstrap.events if event.is_next]
+    if len(next_gameweeks) != 1:
+        raise ValueError(f"expected exactly one next gameweek in bootstrap events, got {next_gameweeks}")
+    return build_fixture_strip(
+        _load_team_fixtures(bootstrap, raw_dir),
+        first_gameweek=next_gameweeks[0],
+        gameweek_count=_FIXTURE_STRIP_GAMEWEEKS,
+    )
 
 
 def load_player_history(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
