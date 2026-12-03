@@ -22,11 +22,19 @@ def _():
     SEASON_STATS = "Season"
     FORM_STATS = "Last N fixtures"
     FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
+    DISPLAY_NAMES = {"team_short": "team"}
+    TEAM_COLUMN_WIDTH = 70  # pixels; enough for a three-letter team code
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
     RED_STATUSES = frozenset({"i", "s", "u", "n"})
     YELLOW_STATUSES = frozenset({"d"})
+
+    # FPL fixture difficulty on a diverging scale: blue is easy, grey is the neutral 3, red is hard.
+    # Each arm's tints are lightness-matched, and dark text stays readable on all of them
+    # (>= 6.9:1), so cells read the same in light and dark themes.
+    DIFFICULTY_COLOURS = {1: "#84b9f3", 2: "#cce3fd", 3: "#efefef", 4: "#fdd6d6", 5: "#f4999a"}
+    FIXTURE_TEXT_COLOUR = "#1f1f1f"
 
     IDENTITY_COLUMNS = [
         "name",
@@ -44,7 +52,6 @@ def _():
     ]
     FORM_STAT_COLUMNS = [
         "form_minutes",
-        "form_starts",
         "form_60_plus",
         "form_points",
         "form_xg_per_90",
@@ -56,6 +63,9 @@ def _():
         ALL_POSITIONS,
         DEFAULT_FORM_WINDOW,
         DEFAULT_MIN_MINUTES,
+        DIFFICULTY_COLOURS,
+        DISPLAY_NAMES,
+        FIXTURE_TEXT_COLOUR,
         FORM_COLUMN_PREFIX,
         FORM_STATS,
         FORM_STAT_COLUMNS,
@@ -68,6 +78,7 @@ def _():
         SEASON_STATS,
         SEASON_STAT_COLUMNS,
         TABLE_PAGE_SIZE,
+        TEAM_COLUMN_WIDTH,
         YELLOW_STATUSES,
         mo,
         pl,
@@ -85,9 +96,11 @@ def _(mo):
 
 @app.cell
 def _(transform):
-    players = transform.load_players()
+    fixture_strip = transform.load_fixture_strip()
+    fixture_columns = [column for column in fixture_strip.columns if column != "team_id"]
+    players = transform.load_players().join(fixture_strip, on="team_id", how="left")
     player_history = transform.load_player_history()
-    return player_history, players
+    return fixture_columns, player_history, players
 
 
 @app.cell
@@ -194,7 +207,21 @@ def _(
 
 
 @app.cell
+def _(DIFFICULTY_COLOURS, FIXTURE_TEXT_COLOUR, mo):
+    _chips = " ".join(
+        f'<span style="background:{colour};color:{FIXTURE_TEXT_COLOUR};padding:2px 8px;border-radius:4px">'
+        f"{difficulty}</span>"
+        for difficulty, colour in DIFFICULTY_COLOURS.items()
+    )
+    fixture_legend = mo.Html(f"<p>Fixture difficulty (FPL, 1 easiest to 5 hardest): {_chips}</p>")
+    return (fixture_legend,)
+
+
+@app.cell
 def _(
+    DIFFICULTY_COLOURS,
+    DISPLAY_NAMES,
+    FIXTURE_TEXT_COLOUR,
     FORM_COLUMN_PREFIX,
     FORM_STATS,
     FORM_STAT_COLUMNS,
@@ -202,21 +229,44 @@ def _(
     PRICE_FORMAT,
     SEASON_STAT_COLUMNS,
     TABLE_PAGE_SIZE,
+    TEAM_COLUMN_WIDTH,
     filtered,
+    fixture_columns,
+    fixture_legend,
     mo,
     stats_radio,
 ):
     stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
-    displayed = filtered.select(IDENTITY_COLUMNS + stat_columns).rename(
-        lambda column: column.removeprefix(FORM_COLUMN_PREFIX)
+    displayed = (
+        filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns)
+        .rename(lambda column: column.removeprefix(FORM_COLUMN_PREFIX))
+        .rename(DISPLAY_NAMES)
     )
+
+    # Each fixture cell holds {label, difficulty}: show the label, colour by the difficulty.
+    def _fixture_label(fixture):
+        return "" if fixture is None else fixture["label"]
+
+    def _fixture_style(_row_id, column, fixture):
+        if column not in fixture_columns or fixture is None:
+            return {}
+        return {"backgroundColor": DIFFICULTY_COLOURS[fixture["difficulty"]], "color": FIXTURE_TEXT_COLOUR}
+
+    def _fixture_hover(_row_id, column, fixture):
+        if column not in fixture_columns or fixture is None:
+            return ""
+        return f"Difficulty {fixture['difficulty']} of 5"
+
     table = mo.ui.table(
         displayed,
         selection=None,
         page_size=TABLE_PAGE_SIZE,
-        format_mapping={"price": PRICE_FORMAT},
+        format_mapping={"price": PRICE_FORMAT} | {column: _fixture_label for column in fixture_columns},
+        column_widths={DISPLAY_NAMES["team_short"]: TEAM_COLUMN_WIDTH},
+        style_cell=_fixture_style,
+        hover_template=_fixture_hover,
     )
-    table
+    mo.vstack([fixture_legend, table])
     return
 
 
