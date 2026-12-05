@@ -9,7 +9,9 @@ from gaffer.dashboard import (
     FixtureCell,
     PlayerFilters,
     columns_to_hide,
+    default_min_60_plus,
     default_min_minutes,
+    default_order,
     display_name,
     filter_players,
     fixture_hover,
@@ -178,6 +180,7 @@ def test_hideable_columns_lists_both_views_once_each_with_fixtures_last() -> Non
         "xg_per_90",
         "xa_per_90",
         "xgi_per_90",
+        "xgi_w_per_90",
         "defcon_per_90",
         "60_plus",
         "points",
@@ -194,3 +197,38 @@ def test_columns_to_hide_skips_choices_the_current_view_does_not_show() -> None:
 
 def test_columns_to_hide_is_empty_when_nothing_is_selected() -> None:
     assert columns_to_hide(selected=[], shown=["name", "points"]) == []
+
+
+def test_default_order_puts_the_highest_xg_per_90_first() -> None:
+    displayed = pl.DataFrame({"name": ["Low", "High", "Mid"], "xg_per_90": [0.1, 0.9, 0.5]})
+
+    assert default_order(displayed)["name"].to_list() == ["High", "Mid", "Low"]
+
+
+def test_default_order_puts_players_without_an_xg_per_90_last() -> None:
+    displayed = pl.DataFrame({"name": ["None", "Low", "High"], "xg_per_90": [None, 0.1, 0.9]})
+
+    assert default_order(displayed)["name"].to_list() == ["High", "Low", "None"]
+
+
+def test_default_order_keeps_incoming_order_for_ties() -> None:
+    displayed = pl.DataFrame({"name": ["First", "Second"], "xg_per_90": [0.5, 0.5]})
+
+    assert default_order(displayed)["name"].to_list() == ["First", "Second"]
+
+
+def test_default_order_of_no_players_is_empty() -> None:
+    displayed = pl.DataFrame({"name": [], "xg_per_90": []}, schema={"name": pl.String, "xg_per_90": pl.Float64})
+
+    assert default_order(displayed).height == 0
+
+
+@pytest.mark.parametrize(("form_window", "expected"), [(8, 7), (5, 4), (2, 1), (1, 0)])
+def test_default_min_60_plus_allows_one_fixture_short_of_the_window(form_window: int, expected: int) -> None:
+    assert default_min_60_plus(form_window) == expected
+
+
+@pytest.mark.parametrize("form_window", [0, -1])
+def test_default_min_60_plus_rejects_a_window_smaller_than_one_fixture(form_window: int) -> None:
+    with pytest.raises(ValueError, match=f"form_window must be at least 1, got {form_window}"):
+        default_min_60_plus(form_window)
