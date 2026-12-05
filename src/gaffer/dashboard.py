@@ -25,6 +25,7 @@ with app.setup:
     FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
     DISPLAY_NAMES = {"team_short": "team"}
     TEAM_COLUMN_WIDTH = 70  # pixels; enough for a three-letter team code
+    DEFAULT_SORT_COLUMN = "xgi_per_90"  # the display name, which is the same in both stats views
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
@@ -119,6 +120,12 @@ def display_name(column: str) -> str:
 
 
 @app.function
+def default_order(displayed: pl.DataFrame) -> pl.DataFrame:
+    """The table's starting order: highest xGI per 90 first, players without one last."""
+    return displayed.sort(DEFAULT_SORT_COLUMN, descending=True, nulls_last=True, maintain_order=True)
+
+
+@app.function
 def hideable_columns(fixture_columns: list[str]) -> list[str]:
     """Every column either stats view can show, by display name, each once and in table order."""
     # Covering both views keeps the choices fixed, so flipping the Stats toggle doesn't clear them.
@@ -134,6 +141,14 @@ def hideable_columns(fixture_columns: list[str]) -> list[str]:
 def columns_to_hide(selected: list[str], shown: list[str]) -> list[str]:
     """The selected columns the table is showing; marimo rejects hiding a column the table doesn't have."""
     return [column for column in selected if column in shown]
+
+
+@app.function
+def default_min_60_plus(form_window: int) -> int:
+    """The 60+ slider's starting value: a nailed starter can miss one fixture in the window."""
+    if form_window < 1:
+        raise ValueError(f"form_window must be at least 1, got {form_window}")
+    return form_window - 1
 
 
 @app.function
@@ -206,7 +221,7 @@ def _(form_window_slider):
     min_60_plus_slider = mo.ui.slider(
         start=0,
         stop=form_window_slider.value,
-        value=0,
+        value=default_min_60_plus(form_window_slider.value),
         label="Minimum 60+ minute appearances in last N",
         show_value=True,
     )
@@ -297,7 +312,7 @@ def _():
 @app.cell
 def _(filtered, fixture_columns, fixture_legend, hide_columns_select, stats_radio):
     stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
-    displayed = filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns).rename(display_name)
+    displayed = default_order(filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns).rename(display_name))
 
     # marimo calls these for every cell in the table. Only the fixture columns hold a FixtureCell.
     def _fixture_style(_row_id, column, fixture):
