@@ -112,6 +112,31 @@ def default_min_minutes(minutes_max: int) -> int:
 
 
 @app.function
+def display_name(column: str) -> str:
+    """The name a column is shown under in the table."""
+    shortened = column.removeprefix(FORM_COLUMN_PREFIX)
+    return DISPLAY_NAMES.get(shortened, shortened)
+
+
+@app.function
+def hideable_columns(fixture_columns: list[str]) -> list[str]:
+    """Every column either stats view can show, by display name, each once and in table order."""
+    # Covering both views keeps the choices fixed, so flipping the Stats toggle doesn't clear them.
+    columns = []
+    for column in IDENTITY_COLUMNS + SEASON_STAT_COLUMNS + FORM_STAT_COLUMNS + fixture_columns:
+        name = display_name(column)
+        if name not in columns:
+            columns.append(name)
+    return columns
+
+
+@app.function
+def columns_to_hide(selected: list[str], shown: list[str]) -> list[str]:
+    """The selected columns the table is showing; marimo rejects hiding a column the table doesn't have."""
+    return [column for column in selected if column in shown]
+
+
+@app.function
 def fixture_label(fixture: FixtureCell | None) -> str:
     """The text shown in a fixture-strip cell; blank for a blank gameweek."""
     return "" if fixture is None else fixture["label"]
@@ -245,6 +270,21 @@ def _(
 
 @app.cell
 def _():
+    reset_columns_button = mo.ui.button(label="Reset columns")
+    return (reset_columns_button,)
+
+
+@app.cell
+def _(fixture_columns, reset_columns_button):
+    # Clicking the reset button reruns this cell, which recreates the multiselect with nothing selected.
+    # Nothing here depends on the filters, so hidden columns stay hidden while the filters change.
+    hide_columns_select = mo.ui.multiselect(options=hideable_columns(fixture_columns), label="Hide columns")
+    mo.hstack([hide_columns_select, reset_columns_button], justify="start")
+    return (hide_columns_select,)
+
+
+@app.cell
+def _():
     _chips = " ".join(
         f'<span style="background:{colour};color:{FIXTURE_TEXT_COLOUR};padding:2px 8px;border-radius:4px">'
         f"{difficulty}</span>"
@@ -255,13 +295,9 @@ def _():
 
 
 @app.cell
-def _(filtered, fixture_columns, fixture_legend, stats_radio):
+def _(filtered, fixture_columns, fixture_legend, hide_columns_select, stats_radio):
     stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
-    displayed = (
-        filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns)
-        .rename(lambda column: column.removeprefix(FORM_COLUMN_PREFIX))
-        .rename(DISPLAY_NAMES)
-    )
+    displayed = filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns).rename(display_name)
 
     # marimo calls these for every cell in the table. Only the fixture columns hold a FixtureCell.
     def _fixture_style(_row_id, column, fixture):
@@ -275,7 +311,8 @@ def _(filtered, fixture_columns, fixture_legend, stats_radio):
         selection=None,
         page_size=TABLE_PAGE_SIZE,
         format_mapping={"price": PRICE_FORMAT} | {column: fixture_label for column in fixture_columns},
-        column_widths={DISPLAY_NAMES["team_short"]: TEAM_COLUMN_WIDTH},
+        column_widths={display_name("team_short"): TEAM_COLUMN_WIDTH},
+        hidden_columns=columns_to_hide(selected=hide_columns_select.value, shown=displayed.columns),
         style_cell=_fixture_style,
         hover_template=_fixture_hover,
     )
