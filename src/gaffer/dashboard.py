@@ -25,7 +25,7 @@ with app.setup:
     FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
     DISPLAY_NAMES = {"team_short": "team"}
     TEAM_COLUMN_WIDTH = 70  # pixels; enough for a three-letter team code
-    DEFAULT_SORT_COLUMN = "xgi_per_90"  # the display name, which is the same in both stats views
+    DEFAULT_SORT_COLUMN = "xg_per_90"  # the display name, which is the same in both stats views
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
@@ -50,6 +50,7 @@ with app.setup:
         "xg_per_90",
         "xa_per_90",
         "xgi_per_90",
+        "xgi_w_per_90",
         "defcon_per_90",
     ]
     FORM_STAT_COLUMNS = [
@@ -59,6 +60,7 @@ with app.setup:
         "form_xg_per_90",
         "form_xa_per_90",
         "form_xgi_per_90",
+        "form_xgi_w_per_90",
         "form_defcon_per_90",
     ]
 
@@ -121,7 +123,7 @@ def display_name(column: str) -> str:
 
 @app.function
 def default_order(displayed: pl.DataFrame) -> pl.DataFrame:
-    """The table's starting order: highest xGI per 90 first, players without one last."""
+    """The table's starting order: highest xG per 90 first, players without one last."""
     return displayed.sort(DEFAULT_SORT_COLUMN, descending=True, nulls_last=True, maintain_order=True)
 
 

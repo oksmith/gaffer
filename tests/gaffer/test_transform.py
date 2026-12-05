@@ -470,3 +470,47 @@ def test_load_fixture_strip_rejects_a_season_with_no_next_gameweek(tmp_path: Pat
 
     with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
         load_fixture_strip(tmp_path)
+
+
+def test_weighted_xgi_per_90_counts_an_assist_at_seven_tenths_of_a_goal() -> None:
+    bootstrap = _bootstrap([_element(id=1, minutes=90, expected_goals="1.00", expected_assists="0.50")])
+
+    players = build_players(bootstrap)
+
+    assert players["xgi_w_per_90"].to_list() == [1.35]
+
+
+def test_weighted_xgi_per_90_is_null_for_zero_minutes_and_rounded_to_4dp() -> None:
+    bootstrap = _bootstrap(
+        [
+            _element(id=1, minutes=0, expected_goals="0.00", expected_assists="0.00"),
+            _element(id=2, minutes=77, expected_goals="1.00", expected_assists="0.00"),
+        ]
+    )
+
+    players = build_players(bootstrap).sort("id")
+
+    assert players["xgi_w_per_90"].to_list() == [None, 1.1688]
+
+
+def test_form_weighted_xgi_per_90_counts_an_assist_at_seven_tenths_of_a_goal() -> None:
+    history = _history(
+        _fixture_stats(
+            fixture=101, kickoff_time=_kickoff(1), minutes=45, expected_goals="0.50", expected_assists="0.00"
+        ),
+        _fixture_stats(
+            fixture=102, kickoff_time=_kickoff(2), minutes=45, expected_goals="0.50", expected_assists="0.50"
+        ),
+    )
+
+    form = build_form(history, last_n=2)
+
+    assert form["form_xgi_w_per_90"].to_list() == [1.35]
+
+
+def test_form_weighted_xgi_per_90_is_null_when_no_minutes_played_in_window() -> None:
+    history = _history(_fixture_stats(minutes=0, expected_goals="0.00", expected_assists="0.00"))
+
+    form = build_form(history, last_n=1)
+
+    assert form["form_xgi_w_per_90"].to_list() == [None]

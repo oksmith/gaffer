@@ -180,6 +180,7 @@ def test_hideable_columns_lists_both_views_once_each_with_fixtures_last() -> Non
         "xg_per_90",
         "xa_per_90",
         "xgi_per_90",
+        "xgi_w_per_90",
         "defcon_per_90",
         "60_plus",
         "points",
@@ -198,26 +199,26 @@ def test_columns_to_hide_is_empty_when_nothing_is_selected() -> None:
     assert columns_to_hide(selected=[], shown=["name", "points"]) == []
 
 
-def test_default_order_puts_the_highest_xgi_per_90_first() -> None:
-    displayed = pl.DataFrame({"name": ["Low", "High", "Mid"], "xgi_per_90": [0.1, 0.9, 0.5]})
+def test_default_order_puts_the_highest_xg_per_90_first() -> None:
+    displayed = pl.DataFrame({"name": ["Low", "High", "Mid"], "xg_per_90": [0.1, 0.9, 0.5]})
 
     assert default_order(displayed)["name"].to_list() == ["High", "Mid", "Low"]
 
 
-def test_default_order_puts_players_without_an_xgi_per_90_last() -> None:
-    displayed = pl.DataFrame({"name": ["None", "Low", "High"], "xgi_per_90": [None, 0.1, 0.9]})
+def test_default_order_puts_players_without_an_xg_per_90_last() -> None:
+    displayed = pl.DataFrame({"name": ["None", "Low", "High"], "xg_per_90": [None, 0.1, 0.9]})
 
     assert default_order(displayed)["name"].to_list() == ["High", "Low", "None"]
 
 
 def test_default_order_keeps_incoming_order_for_ties() -> None:
-    displayed = pl.DataFrame({"name": ["First", "Second"], "xgi_per_90": [0.5, 0.5]})
+    displayed = pl.DataFrame({"name": ["First", "Second"], "xg_per_90": [0.5, 0.5]})
 
     assert default_order(displayed)["name"].to_list() == ["First", "Second"]
 
 
 def test_default_order_of_no_players_is_empty() -> None:
-    displayed = pl.DataFrame({"name": [], "xgi_per_90": []}, schema={"name": pl.String, "xgi_per_90": pl.Float64})
+    displayed = pl.DataFrame({"name": [], "xg_per_90": []}, schema={"name": pl.String, "xg_per_90": pl.Float64})
 
     assert default_order(displayed).height == 0
 

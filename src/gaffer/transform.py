@@ -9,6 +9,10 @@ from gaffer.config import RAW_DIR
 
 _STAT_DECIMALS = 4
 _FIXTURE_STRIP_GAMEWEEKS = 5
+# A goal is worth 4-6 FPL points depending on position and an assist 3. I've done a
+# heuristic where an assist counts for 0.7 of a goal, but this is an approximation.
+# It depends on the position, but I didn't want to overcomplicate it.
+_ASSIST_WEIGHT = 0.7
 _FULL_APPEARANCE_MINUTES = 60  # FPL awards its full appearance points from 60 minutes
 
 PLAYERS_SCHEMA = [
@@ -31,6 +35,7 @@ PLAYERS_SCHEMA = [
     "xg_per_90",
     "xa_per_90",
     "xgi_per_90",
+    "xgi_w_per_90",
     "defcon_per_90",
 ]
 
@@ -60,6 +65,7 @@ FORM_SCHEMA = [
     "form_xg_per_90",
     "form_xa_per_90",
     "form_xgi_per_90",
+    "form_xgi_w_per_90",
     "form_defcon_per_90",
 ]
 
@@ -183,6 +189,10 @@ def _per_90(stat: pl.Expr, minutes: pl.Expr) -> pl.Expr:
     return pl.when(minutes == 0).then(None).otherwise(stat / (minutes / 90))
 
 
+def _weighted_xgi(expected_goals: pl.Expr, expected_assists: pl.Expr) -> pl.Expr:
+    return expected_goals + _ASSIST_WEIGHT * expected_assists
+
+
 def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
     """One row per player: season-to-date totals, guarded per-90s, joined labels."""
     teams = pl.DataFrame([t.model_dump() for t in bootstrap.teams]).select(
@@ -205,6 +215,9 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
             _per_90(pl.col("expected_goals"), pl.col("minutes")).alias("xg_per_90"),
             _per_90(pl.col("expected_assists"), pl.col("minutes")).alias("xa_per_90"),
             _per_90(pl.col("expected_goal_involvements"), pl.col("minutes")).alias("xgi_per_90"),
+            _per_90(_weighted_xgi(pl.col("expected_goals"), pl.col("expected_assists")), pl.col("minutes")).alias(
+                "xgi_w_per_90"
+            ),
             _per_90(pl.col("defcon"), pl.col("minutes")).alias("defcon_per_90"),
         )
         .with_columns(
@@ -215,6 +228,7 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
                 "xg_per_90",
                 "xa_per_90",
                 "xgi_per_90",
+                "xgi_w_per_90",
                 "defcon_per_90",
             ).round(_STAT_DECIMALS)
         )
@@ -300,6 +314,9 @@ def build_form(history: pl.DataFrame, last_n: int) -> pl.DataFrame:
             _per_90(pl.col("expected_goals"), minutes).round(_STAT_DECIMALS).alias("form_xg_per_90"),
             _per_90(pl.col("expected_assists"), minutes).round(_STAT_DECIMALS).alias("form_xa_per_90"),
             _per_90(pl.col("expected_goal_involvements"), minutes).round(_STAT_DECIMALS).alias("form_xgi_per_90"),
+            _per_90(_weighted_xgi(pl.col("expected_goals"), pl.col("expected_assists")), minutes)
+            .round(_STAT_DECIMALS)
+            .alias("form_xgi_w_per_90"),
             _per_90(pl.col("defcon"), minutes).round(_STAT_DECIMALS).alias("form_defcon_per_90"),
         )
     )
