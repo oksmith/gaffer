@@ -8,11 +8,14 @@ from gaffer.dashboard import (
     FIXTURE_TEXT_COLOUR,
     FixtureCell,
     PlayerFilters,
+    columns_to_hide,
     default_min_minutes,
+    display_name,
     filter_players,
     fixture_hover,
     fixture_label,
     fixture_style,
+    hideable_columns,
 )
 
 
@@ -147,3 +150,47 @@ def test_fixture_style_rejects_a_difficulty_outside_fpls_scale(difficulty: int) 
 def test_fixture_hover_gives_the_difficulty_and_nothing_for_no_fixture() -> None:
     assert fixture_hover(FixtureCell(label="ARS (H)", difficulty=4)) == "Difficulty 4 of 5"
     assert fixture_hover(None) == ""
+
+
+def test_display_name_drops_the_form_prefix() -> None:
+    assert display_name("form_xgi_per_90") == "xgi_per_90"
+
+
+def test_display_name_shortens_team_short_to_team() -> None:
+    assert display_name("team_short") == "team"
+
+
+def test_display_name_leaves_other_columns_alone() -> None:
+    assert display_name("total_points") == "total_points"
+    assert display_name("GW14") == "GW14"
+
+
+def test_hideable_columns_lists_both_views_once_each_with_fixtures_last() -> None:
+    columns = hideable_columns(fixture_columns=["GW14", "GW15"])
+
+    assert columns == [
+        "name",
+        "team",
+        "position",
+        "price",
+        "minutes",
+        "total_points",
+        "xg_per_90",
+        "xa_per_90",
+        "xgi_per_90",
+        "defcon_per_90",
+        "60_plus",
+        "points",
+        "GW14",
+        "GW15",
+    ]
+
+
+def test_columns_to_hide_skips_choices_the_current_view_does_not_show() -> None:
+    hidden = columns_to_hide(selected=["total_points", "defcon_per_90"], shown=["name", "points", "defcon_per_90"])
+
+    assert hidden == ["defcon_per_90"]
+
+
+def test_columns_to_hide_is_empty_when_nothing_is_selected() -> None:
+    assert columns_to_hide(selected=[], shown=["name", "points"]) == []
