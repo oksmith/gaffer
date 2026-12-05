@@ -3,11 +3,12 @@ import marimo
 __generated_with = "0.24.0"
 app = marimo.App(width="full")
 
+with app.setup:
+    from typing import TypedDict
 
-@app.cell
-def _():
     import marimo as mo
     import polars as pl
+    from pydantic import BaseModel, NonNegativeInt
 
     from gaffer import transform
 
@@ -59,35 +60,84 @@ def _():
         "form_xgi_per_90",
         "form_defcon_per_90",
     ]
-    return (
-        ALL_POSITIONS,
-        DEFAULT_FORM_WINDOW,
-        DEFAULT_MIN_MINUTES,
-        DIFFICULTY_COLOURS,
-        DISPLAY_NAMES,
-        FIXTURE_TEXT_COLOUR,
-        FORM_COLUMN_PREFIX,
-        FORM_STATS,
-        FORM_STAT_COLUMNS,
-        IDENTITY_COLUMNS,
-        MAX_FORM_WINDOW,
-        MINUTES_SLIDER_STEP,
-        MIN_FORM_WINDOW,
-        PRICE_FORMAT,
-        RED_STATUSES,
-        SEASON_STATS,
-        SEASON_STAT_COLUMNS,
-        TABLE_PAGE_SIZE,
-        TEAM_COLUMN_WIDTH,
-        YELLOW_STATUSES,
-        mo,
-        pl,
-        transform,
-    )
+
+
+@app.class_definition
+class PlayerFilters(BaseModel, frozen=True, extra="forbid"):
+    """What the table's filter controls are set to. A nailed-starter minimum of 0 means off."""
+
+    position: str
+    min_minutes: NonNegativeInt
+    hide_red: bool
+    hide_yellow: bool
+    min_starts: NonNegativeInt
+    min_60_plus: NonNegativeInt
+
+
+@app.class_definition
+class FixtureCell(TypedDict):
+    """One fixture-strip cell, as the table hands it back: a plain dict."""
+
+    label: str
+    difficulty: int
+
+
+@app.function
+def filter_players(players: pl.DataFrame, filters: PlayerFilters) -> pl.DataFrame:
+    """The players that pass every filter."""
+    filtered = players
+    if filters.position != ALL_POSITIONS:
+        filtered = filtered.filter(pl.col("position") == filters.position)
+    filtered = filtered.filter(pl.col("minutes") >= filters.min_minutes)
+    if filters.hide_red:
+        filtered = filtered.filter(~pl.col("status").is_in(RED_STATUSES))
+    if filters.hide_yellow:
+        filtered = filtered.filter(~pl.col("status").is_in(YELLOW_STATUSES))
+    # Only filter when switched on, so players with no fixture history (null form stats) aren't dropped at 0.
+    if filters.min_starts > 0:
+        filtered = filtered.filter(pl.col("form_starts") >= filters.min_starts)
+    if filters.min_60_plus > 0:
+        filtered = filtered.filter(pl.col("form_60_plus") >= filters.min_60_plus)
+    return filtered
+
+
+@app.function
+def default_min_minutes(minutes_max: int) -> int:
+    """The minimum-minutes slider's starting value, given the most minutes anyone has played."""
+    # DEFAULT_MIN_MINUTES itself would be out of bounds early in a season, before anyone's
+    # reached 270 minutes. Falling back to the current max (rather than 0) would silently turn
+    # the default into "players tied for the most minutes played" - an unintentionally harsh
+    # filter - so fall back to 0 (show everyone) instead.
+    return DEFAULT_MIN_MINUTES if minutes_max >= DEFAULT_MIN_MINUTES else 0
+
+
+@app.function
+def fixture_label(fixture: FixtureCell | None) -> str:
+    """The text shown in a fixture-strip cell; blank for a blank gameweek."""
+    return "" if fixture is None else fixture["label"]
+
+
+@app.function
+def fixture_style(fixture: FixtureCell | None) -> dict[str, str]:
+    """CSS colouring a fixture-strip cell by its difficulty; unstyled for a blank gameweek."""
+    if fixture is None:
+        return {}
+    difficulty = fixture["difficulty"]
+    if difficulty not in DIFFICULTY_COLOURS:
+        raise ValueError(
+            f"expected an FPL difficulty from {min(DIFFICULTY_COLOURS)} to {max(DIFFICULTY_COLOURS)}, got {difficulty}"
+        )
+    return {"backgroundColor": DIFFICULTY_COLOURS[difficulty], "color": FIXTURE_TEXT_COLOUR}
+
+
+@app.function
+def fixture_hover(fixture: FixtureCell | None) -> str:
+    """Tooltip giving a fixture's difficulty as a number, so it isn't shown by colour alone."""
+    return "" if fixture is None else f"Difficulty {fixture['difficulty']} of {max(DIFFICULTY_COLOURS)}"
 
 
 @app.cell
-def _(mo):
+def _():
     mo.md("""
     # gaffer — player table
     """)
@@ -95,7 +145,7 @@ def _(mo):
 
 
 @app.cell
-def _(transform):
+def _():
     fixture_strip = transform.load_fixture_strip()
     fixture_columns = [column for column in fixture_strip.columns if column != "team_id"]
     players = transform.load_players().join(fixture_strip, on="team_id", how="left")
@@ -104,7 +154,7 @@ def _(transform):
 
 
 @app.cell
-def _(DEFAULT_FORM_WINDOW, FORM_STATS, MAX_FORM_WINDOW, MIN_FORM_WINDOW, SEASON_STATS, mo):
+def _():
     stats_radio = mo.ui.radio(options=[FORM_STATS, SEASON_STATS], value=FORM_STATS, label="Stats", inline=True)
     form_window_slider = mo.ui.slider(
         start=MIN_FORM_WINDOW,
@@ -119,7 +169,7 @@ def _(DEFAULT_FORM_WINDOW, FORM_STATS, MAX_FORM_WINDOW, MIN_FORM_WINDOW, SEASON_
 
 
 @app.cell
-def _(form_window_slider, mo):
+def _(form_window_slider):
     # Bounded by the form window, since a player can't start more fixtures than the window holds.
     min_starts_slider = mo.ui.slider(
         start=0,
@@ -141,7 +191,7 @@ def _(form_window_slider, mo):
 
 
 @app.cell
-def _(form_window_slider, player_history, players, transform):
+def _(form_window_slider, player_history, players):
     form = transform.build_form(player_history, last_n=form_window_slider.value)
     # Left join so a player with no fixture history yet stays in the table with null form stats.
     players_with_form = players.join(form, left_on="id", right_on="player_id", how="left")
@@ -149,23 +199,18 @@ def _(form_window_slider, player_history, players, transform):
 
 
 @app.cell
-def _(ALL_POSITIONS, DEFAULT_MIN_MINUTES, MINUTES_SLIDER_STEP, mo, players):
+def _(players):
     position_dropdown = mo.ui.dropdown(
         options=[ALL_POSITIONS, *sorted(players["position"].drop_nulls().unique().to_list())],
         value=ALL_POSITIONS,
         label="Position",
     )
     minutes_max = int(players["minutes"].max() or 0)
-    # DEFAULT_MIN_MINUTES itself would be out of bounds early in a season, before anyone's
-    # reached 270 minutes. Falling back to the current max (rather than 0) would silently turn
-    # the default into "players tied for the most minutes played" - an unintentionally harsh
-    # filter - so fall back to 0 (show everyone) instead.
-    default_min_minutes = DEFAULT_MIN_MINUTES if minutes_max >= DEFAULT_MIN_MINUTES else 0
     min_minutes_slider = mo.ui.slider(
         start=0,
         stop=minutes_max,
         step=MINUTES_SLIDER_STEP,
-        value=default_min_minutes,
+        value=default_min_minutes(minutes_max),
         label="Minimum minutes played",
         show_value=True,
     )
@@ -178,36 +223,28 @@ def _(ALL_POSITIONS, DEFAULT_MIN_MINUTES, MINUTES_SLIDER_STEP, mo, players):
 
 @app.cell
 def _(
-    ALL_POSITIONS,
-    RED_STATUSES,
-    YELLOW_STATUSES,
     hide_red_checkbox,
     hide_yellow_checkbox,
     min_60_plus_slider,
     min_minutes_slider,
     min_starts_slider,
-    pl,
     players_with_form,
     position_dropdown,
 ):
-    filtered = players_with_form
-    if position_dropdown.value != ALL_POSITIONS:
-        filtered = filtered.filter(pl.col("position") == position_dropdown.value)
-    filtered = filtered.filter(pl.col("minutes") >= min_minutes_slider.value)
-    if hide_red_checkbox.value:
-        filtered = filtered.filter(~pl.col("status").is_in(RED_STATUSES))
-    if hide_yellow_checkbox.value:
-        filtered = filtered.filter(~pl.col("status").is_in(YELLOW_STATUSES))
-    # Only filter when switched on, so players with no fixture history (null form stats) aren't dropped at 0.
-    if min_starts_slider.value > 0:
-        filtered = filtered.filter(pl.col("form_starts") >= min_starts_slider.value)
-    if min_60_plus_slider.value > 0:
-        filtered = filtered.filter(pl.col("form_60_plus") >= min_60_plus_slider.value)
+    filters = PlayerFilters(
+        position=position_dropdown.value,
+        min_minutes=min_minutes_slider.value,
+        hide_red=hide_red_checkbox.value,
+        hide_yellow=hide_yellow_checkbox.value,
+        min_starts=min_starts_slider.value,
+        min_60_plus=min_60_plus_slider.value,
+    )
+    filtered = filter_players(players_with_form, filters)
     return (filtered,)
 
 
 @app.cell
-def _(DIFFICULTY_COLOURS, FIXTURE_TEXT_COLOUR, mo):
+def _():
     _chips = " ".join(
         f'<span style="background:{colour};color:{FIXTURE_TEXT_COLOUR};padding:2px 8px;border-radius:4px">'
         f"{difficulty}</span>"
@@ -218,24 +255,7 @@ def _(DIFFICULTY_COLOURS, FIXTURE_TEXT_COLOUR, mo):
 
 
 @app.cell
-def _(
-    DIFFICULTY_COLOURS,
-    DISPLAY_NAMES,
-    FIXTURE_TEXT_COLOUR,
-    FORM_COLUMN_PREFIX,
-    FORM_STATS,
-    FORM_STAT_COLUMNS,
-    IDENTITY_COLUMNS,
-    PRICE_FORMAT,
-    SEASON_STAT_COLUMNS,
-    TABLE_PAGE_SIZE,
-    TEAM_COLUMN_WIDTH,
-    filtered,
-    fixture_columns,
-    fixture_legend,
-    mo,
-    stats_radio,
-):
+def _(filtered, fixture_columns, fixture_legend, stats_radio):
     stat_columns = FORM_STAT_COLUMNS if stats_radio.value == FORM_STATS else SEASON_STAT_COLUMNS
     displayed = (
         filtered.select(IDENTITY_COLUMNS + stat_columns + fixture_columns)
@@ -243,25 +263,18 @@ def _(
         .rename(DISPLAY_NAMES)
     )
 
-    # Each fixture cell holds {label, difficulty}: show the label, colour by the difficulty.
-    def _fixture_label(fixture):
-        return "" if fixture is None else fixture["label"]
-
+    # marimo calls these for every cell in the table. Only the fixture columns hold a FixtureCell.
     def _fixture_style(_row_id, column, fixture):
-        if column not in fixture_columns or fixture is None:
-            return {}
-        return {"backgroundColor": DIFFICULTY_COLOURS[fixture["difficulty"]], "color": FIXTURE_TEXT_COLOUR}
+        return fixture_style(fixture) if column in fixture_columns else {}
 
     def _fixture_hover(_row_id, column, fixture):
-        if column not in fixture_columns or fixture is None:
-            return ""
-        return f"Difficulty {fixture['difficulty']} of 5"
+        return fixture_hover(fixture) if column in fixture_columns else ""
 
     table = mo.ui.table(
         displayed,
         selection=None,
         page_size=TABLE_PAGE_SIZE,
-        format_mapping={"price": PRICE_FORMAT} | {column: _fixture_label for column in fixture_columns},
+        format_mapping={"price": PRICE_FORMAT} | {column: fixture_label for column in fixture_columns},
         column_widths={DISPLAY_NAMES["team_short"]: TEAM_COLUMN_WIDTH},
         style_cell=_fixture_style,
         hover_template=_fixture_hover,
