@@ -9,6 +9,8 @@ from gaffer.config import RAW_DIR
 
 _STAT_DECIMALS = 4
 _FIXTURE_STRIP_GAMEWEEKS = 5
+# A double gameweek scores this much below its easier fixture: two games is worth targeting.
+_DOUBLE_GAMEWEEK_BONUS = 1
 # A goal is worth 4-6 FPL points depending on position and an assist 3. I've done a
 # heuristic where an assist counts for 0.7 of a goal, but this is an approximation.
 # It depends on the position, but I didn't want to overcomplicate it.
@@ -72,6 +74,7 @@ FORM_SCHEMA = [
 TEAM_FIXTURES_SCHEMA = [
     "fixture_id",
     "team_id",
+    "team_short",
     "gameweek",
     "kickoff_time",
     "opponent_id",
@@ -252,10 +255,9 @@ def build_players(bootstrap: Bootstrap) -> pl.DataFrame:
 def build_team_fixtures(fixtures: list[Fixture], teams: list[Team]) -> pl.DataFrame:
     """One row per team per fixture, difficulty always from that team's perspective."""
     fx = pl.DataFrame([f.model_dump() for f in fixtures])
-    opponent_names = pl.DataFrame([t.model_dump() for t in teams]).select(
-        pl.col("id").alias("opponent_id"),
-        pl.col("short_name").alias("opponent_short"),
-    )
+    short_names = pl.DataFrame([t.model_dump() for t in teams]).select("id", "short_name")
+    team_names = short_names.rename({"id": "team_id", "short_name": "team_short"})
+    opponent_names = short_names.rename({"id": "opponent_id", "short_name": "opponent_short"})
 
     # Each raw fixture is one row naming two teams (team_h, team_a).
     # We emit it as two rows (one per team), so "team_id" is always the team _this row is about_
@@ -289,7 +291,12 @@ def build_team_fixtures(fixtures: list[Fixture], teams: list[Team]) -> pl.DataFr
         pl.col("finished"),
     )
 
-    return pl.concat([home, away]).join(opponent_names, on="opponent_id", how="left").select(TEAM_FIXTURES_SCHEMA)
+    return (
+        pl.concat([home, away])
+        .join(team_names, on="team_id", how="left")
+        .join(opponent_names, on="opponent_id", how="left")
+        .select(TEAM_FIXTURES_SCHEMA)
+    )
 
 
 def build_player_history(summaries: list[ElementSummary]) -> pl.DataFrame:
@@ -349,12 +356,15 @@ def build_fixture_strip(team_fixtures: pl.DataFrame, first_gameweek: int, gamewe
     gameweeks = range(first_gameweek, first_gameweek + gameweek_count)
 
     venue = pl.when(pl.col("is_home")).then(pl.lit("H")).otherwise(pl.lit("A"))
-    # A double gameweek shows both fixtures but takes the easier difficulty.
+    # A double gameweek shows both fixtures and scores one below the easier, so it can reach 0.
     cells = (
         team_fixtures.filter(pl.col("gameweek").is_in(gameweeks))
         .with_columns(pl.format("{} ({})", "opponent_short", venue).alias("label"))
         .group_by("team_id", "gameweek")
-        .agg(pl.col("label").sort().str.join(", "), pl.col("difficulty").min())
+        .agg(
+            pl.col("label").sort().str.join(", "),
+            pl.col("difficulty").min() - pl.when(pl.len() > 1).then(_DOUBLE_GAMEWEEK_BONUS).otherwise(0),
+        )
         .select("team_id", "gameweek", pl.struct("label", "difficulty").alias("fixture"))
     )
 
@@ -365,6 +375,24 @@ def build_fixture_strip(team_fixtures: pl.DataFrame, first_gameweek: int, gamewe
         )
         strip = strip.join(column, on="team_id", how="left")
     return strip
+
+
+def build_fixture_planner(team_fixtures: pl.DataFrame, first_gameweek: int, gameweek_count: int) -> pl.DataFrame:
+    """One row per team: its strip cells, then its average gameweek score and games played, easiest first."""
+    strip = build_fixture_strip(team_fixtures, first_gameweek=first_gameweek, gameweek_count=gameweek_count)
+    gameweek_columns = [column for column in strip.columns if column != "team_id"]
+    # A blank gameweek's cell is null, so its score is null and both summaries skip it.
+    scores = [pl.col(column).struct.field("difficulty") for column in gameweek_columns]
+    team_names = team_fixtures.select("team_id", "team_short").unique()
+    return (
+        strip.join(team_names, on="team_id", how="left")
+        .with_columns(
+            pl.mean_horizontal(scores).alias("average_difficulty"),
+            pl.sum_horizontal([score.is_not_null() for score in scores]).alias("games"),
+        )
+        .sort("average_difficulty", "team_short", nulls_last=True)
+        .select("team_short", *gameweek_columns, "average_difficulty", "games")
+    )
 
 
 def build_gameweek_fixtures(team_fixtures: pl.DataFrame, teams: list[Team], gameweek: int) -> pl.DataFrame:
@@ -447,3 +475,7 @@ def load_next_gameweek_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
         bootstrap.teams,
         gameweek=next_gameweek,
     )
+
+
+def load_next_gameweek(raw_dir: Path = RAW_DIR) -> int:
+    return _next_gameweek(_load_bootstrap(raw_dir))
