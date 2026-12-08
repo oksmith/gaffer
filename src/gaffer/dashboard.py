@@ -31,6 +31,14 @@ with app.setup:
     DIFFICULTY_COLUMN_WIDTH = 100  # pixels; the values are single digits
     DEFAULT_HIDDEN_COLUMNS = ["xgi_w_per_90", "60_plus"]  # display names; still one click away
     DEFAULT_SORT_COLUMN = "xg_per_90"  # the display name, which is the same in both stats views
+    PLAYERS_TAB = "Players"
+    PLANNER_TAB = "Fixture planner"
+    FIXTURES_TAB = "Fixtures"
+    MIN_PLANNER_GAMEWEEKS = 1
+    MAX_PLANNER_GAMEWEEKS = 8
+    DEFAULT_PLANNER_GAMEWEEKS = 5
+    PLANNER_NON_GAMEWEEK_COLUMNS = ["team_short", "average_difficulty", "games"]
+    AVERAGE_DIFFICULTY_FORMAT = "{:.2f}"
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
     # "i"/"s"/"u"/"n" (injured/suspended/left the club/ineligible) are all shown red.
@@ -41,8 +49,9 @@ with app.setup:
     # and counts as a fine fixture, so it's a pale blue that still reads as a coloured cell, not grey.
     # 1 is as deep as dark text allows, and 5 a little lighter but still dark. Blue and red stay
     # distinct with red-green colour blindness, and dark text keeps at least 4.5:1 contrast on every
-    # colour, so cells read the same in light and dark themes.
-    DIFFICULTY_COLOURS = {1: "#4190ea", 2: "#6aa6ea", 3: "#dcecfc", 4: "#f9c4c4", 5: "#eb6f71"}
+    # colour, so cells read the same in light and dark themes. 0 is a double gameweek whose easier
+    # fixture is a 1; it shares 1's colour because both are rare.
+    DIFFICULTY_COLOURS = {0: "#4190ea", 1: "#4190ea", 2: "#6aa6ea", 3: "#dcecfc", 4: "#f9c4c4", 5: "#eb6f71"}
     FIXTURE_TEXT_COLOUR = "#1f1f1f"
 
     # All timestamps on the dashboard are in UK time, as the Premier League and FPL show them.
@@ -187,12 +196,12 @@ def fixture_style(fixture: FixtureCell | None) -> dict[str, str]:
 
 @app.function
 def difficulty_style(difficulty: int | None) -> dict[str, str]:
-    """CSS colouring a cell by FPL difficulty; unstyled when there's no difficulty."""
+    """CSS colouring a cell by fixture difficulty; unstyled when there's no difficulty."""
     if difficulty is None:
         return {}
     if difficulty not in DIFFICULTY_COLOURS:
         raise ValueError(
-            f"expected an FPL difficulty from {min(DIFFICULTY_COLOURS)} to {max(DIFFICULTY_COLOURS)}, got {difficulty}"
+            f"expected a fixture difficulty from {min(DIFFICULTY_COLOURS)} to {max(DIFFICULTY_COLOURS)}, got {difficulty}"
         )
     return {"backgroundColor": DIFFICULTY_COLOURS[difficulty], "color": FIXTURE_TEXT_COLOUR}
 
@@ -228,7 +237,9 @@ def _():
     players = transform.load_players().join(fixture_strip, on="team_id", how="left")
     player_history = transform.load_player_history()
     next_fixtures = transform.load_next_gameweek_fixtures()
-    return fixture_columns, next_fixtures, player_history, players
+    team_fixtures = transform.load_team_fixtures()
+    next_gameweek = transform.load_next_gameweek()
+    return fixture_columns, next_fixtures, next_gameweek, player_history, players, team_fixtures
 
 
 @app.cell
@@ -345,7 +356,10 @@ def _():
         f"{difficulty}</span>"
         for difficulty, colour in DIFFICULTY_COLOURS.items()
     )
-    fixture_legend = mo.Html(f"<p>Fixture difficulty (FPL, 1 easiest to 5 hardest): {_chips}</p>")
+    fixture_legend = mo.Html(
+        "<p>Fixture difficulty (FPL, 1 easiest to 5 hardest; a double gameweek scores one below its easier "
+        f"fixture, down to 0): {_chips}</p>"
+    )
     return (fixture_legend,)
 
 
@@ -394,9 +408,74 @@ def _(fixture_legend, next_fixtures):
 
 
 @app.cell
-def _(column_controls, controls, fixtures_page, nailed_controls, players_table, view_controls):
+def _():
+    planner_window_slider = mo.ui.slider(
+        start=MIN_PLANNER_GAMEWEEKS,
+        stop=MAX_PLANNER_GAMEWEEKS,
+        value=DEFAULT_PLANNER_GAMEWEEKS,
+        label="Next N gameweeks",
+        show_value=True,
+    )
+    return (planner_window_slider,)
+
+
+@app.cell
+def _(fixture_legend, next_gameweek, planner_window_slider, team_fixtures):
+    fixture_planner = transform.build_fixture_planner(
+        team_fixtures, first_gameweek=next_gameweek, gameweek_count=planner_window_slider.value
+    )
+    planner_gameweek_columns = [
+        column for column in fixture_planner.columns if column not in PLANNER_NON_GAMEWEEK_COLUMNS
+    ]
+
+    # marimo calls these for every cell in the table. Only the gameweek columns hold a FixtureCell.
+    def _planner_style(_row_id, column, fixture):
+        return fixture_style(fixture) if column in planner_gameweek_columns else {}
+
+    def _planner_hover(_row_id, column, fixture):
+        return fixture_hover(fixture) if column in planner_gameweek_columns else ""
+
+    planner_table = mo.ui.table(
+        fixture_planner.rename(display_name),
+        selection=None,
+        page_size=TABLE_PAGE_SIZE,
+        format_mapping={"average_difficulty": AVERAGE_DIFFICULTY_FORMAT}
+        | {column: fixture_label for column in planner_gameweek_columns},
+        column_widths={display_name("team_short"): TEAM_COLUMN_WIDTH},
+        style_cell=_planner_style,
+        hover_template=_planner_hover,
+    )
+    planner_page = mo.vstack([planner_window_slider, fixture_legend, planner_table])
+    return (planner_page,)
+
+
+@app.cell
+def _():
+    # Every widget change rebuilds the tabs below, and a rebuilt mo.ui.tabs starts on its first tab.
+    # Keeping the selected tab in state means moving a slider doesn't jump back to Players.
+    get_selected_tab, set_selected_tab = mo.state(PLAYERS_TAB)
+    return get_selected_tab, set_selected_tab
+
+
+@app.cell
+def _(
+    column_controls,
+    controls,
+    fixtures_page,
+    get_selected_tab,
+    nailed_controls,
+    planner_page,
+    players_table,
+    set_selected_tab,
+    view_controls,
+):
     players_page = mo.vstack([view_controls, nailed_controls, controls, column_controls, players_table])
-    mo.ui.tabs({"Players": players_page, "Fixtures": fixtures_page}, lazy=True)
+    mo.ui.tabs(
+        {PLAYERS_TAB: players_page, PLANNER_TAB: planner_page, FIXTURES_TAB: fixtures_page},
+        value=get_selected_tab(),
+        on_change=set_selected_tab,
+        lazy=True,
+    )
     return
 
 

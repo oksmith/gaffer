@@ -149,9 +149,9 @@ def test_fixture_style_leaves_a_blank_gameweek_unstyled() -> None:
     assert fixture_style(None) == {}
 
 
-@pytest.mark.parametrize("difficulty", [0, 6])
-def test_fixture_style_rejects_a_difficulty_outside_fpls_scale(difficulty: int) -> None:
-    with pytest.raises(ValueError, match=f"expected an FPL difficulty from 1 to 5, got {difficulty}"):
+@pytest.mark.parametrize("difficulty", [-1, 6])
+def test_fixture_style_rejects_a_difficulty_outside_the_0_to_5_scale(difficulty: int) -> None:
+    with pytest.raises(ValueError, match=f"expected a fixture difficulty from 0 to 5, got {difficulty}"):
         fixture_style(FixtureCell(label="ARS (H)", difficulty=difficulty))
 
 
@@ -164,7 +164,7 @@ def _relative_luminance(hex_colour: str) -> float:
     return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
 
 
-@pytest.mark.parametrize("difficulty", [1, 2, 3, 4, 5])
+@pytest.mark.parametrize("difficulty", [0, 1, 2, 3, 4, 5])
 def test_every_difficulty_colour_keeps_the_cell_text_readable(difficulty: int) -> None:
     lighter, darker = sorted(
         [_relative_luminance(DIFFICULTY_COLOURS[difficulty]), _relative_luminance(FIXTURE_TEXT_COLOUR)],
@@ -182,13 +182,17 @@ def test_difficulty_style_colours_by_difficulty_with_dark_text(difficulty: int) 
     }
 
 
+def test_difficulty_style_colours_a_double_gameweek_scored_0_like_a_1() -> None:
+    assert difficulty_style(0) == difficulty_style(1)
+
+
 def test_difficulty_style_leaves_a_missing_difficulty_unstyled() -> None:
     assert difficulty_style(None) == {}
 
 
-@pytest.mark.parametrize("difficulty", [0, 6])
-def test_difficulty_style_rejects_a_difficulty_outside_fpls_scale(difficulty: int) -> None:
-    with pytest.raises(ValueError, match=f"expected an FPL difficulty from 1 to 5, got {difficulty}"):
+@pytest.mark.parametrize("difficulty", [-1, 6])
+def test_difficulty_style_rejects_a_difficulty_outside_the_0_to_5_scale(difficulty: int) -> None:
+    with pytest.raises(ValueError, match=f"expected a fixture difficulty from 0 to 5, got {difficulty}"):
         difficulty_style(difficulty)
 
 

@@ -19,6 +19,7 @@ from gaffer.transform import (
     Fixture,
     PlayerFixtureStats,
     Team,
+    build_fixture_planner,
     build_fixture_strip,
     build_form,
     build_gameweek_fixtures,
@@ -26,6 +27,7 @@ from gaffer.transform import (
     build_players,
     build_team_fixtures,
     load_fixture_strip,
+    load_next_gameweek,
     load_next_gameweek_fixtures,
     load_player_history,
 )
@@ -132,6 +134,7 @@ def test_team_fixtures_reshapes_one_fixture_into_two_team_rows() -> None:
     home = team_fixtures.row(0, named=True)
     assert home["fixture_id"] == 50
     assert home["team_id"] == 1
+    assert home["team_short"] == "ARS"
     assert home["opponent_id"] == 2
     assert home["opponent_short"] == "LIV"
     assert home["is_home"] is True
@@ -143,6 +146,7 @@ def test_team_fixtures_reshapes_one_fixture_into_two_team_rows() -> None:
     away = team_fixtures.row(1, named=True)
     assert away["fixture_id"] == 50
     assert away["team_id"] == 2
+    assert away["team_short"] == "LIV"
     assert away["opponent_id"] == 1
     assert away["opponent_short"] == "ARS"
     assert away["is_home"] is False
@@ -437,15 +441,26 @@ def test_fixture_strip_leaves_a_blank_gameweek_empty() -> None:
     assert _cell(strip, team_id=1, column="GW15") is None
 
 
-def test_fixture_strip_shows_both_double_gameweek_fixtures_coloured_by_the_easier() -> None:
+def test_fixture_strip_scores_a_double_gameweek_one_below_its_easier_fixture() -> None:
     strip = _strip(
         [
             _fixture(event=14, home=1, away=3, home_difficulty=4),
-            _fixture(event=14, home=2, away=1, away_difficulty=2),
+            _fixture(event=14, home=2, away=1, away_difficulty=3),
         ]
     )
 
     assert _cell(strip, team_id=1, column="GW14") == {"label": "BOU (A), CHE (H)", "difficulty": 2}
+
+
+def test_fixture_strip_scores_a_double_gameweek_with_a_difficulty_1_fixture_as_0() -> None:
+    strip = _strip(
+        [
+            _fixture(event=14, home=1, away=3, home_difficulty=1),
+            _fixture(event=14, home=2, away=1, away_difficulty=4),
+        ]
+    )
+
+    assert _cell(strip, team_id=1, column="GW14") == {"label": "BOU (A), CHE (H)", "difficulty": 0}
 
 
 def test_fixture_strip_ignores_fixtures_outside_the_window_and_unscheduled_ones() -> None:
@@ -617,6 +632,104 @@ def test_load_next_gameweek_fixtures_rejects_a_season_with_no_next_gameweek(tmp_
 
     with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
         load_next_gameweek_fixtures(tmp_path)
+
+
+_PLANNER_TEAMS = [
+    Team(id=1, name="Arsenal", short_name="ARS"),
+    Team(id=2, name="Bournemouth", short_name="BOU"),
+    Team(id=3, name="Chelsea", short_name="CHE"),
+    Team(id=4, name="Everton", short_name="EVE"),
+]
+
+
+def _planner(fixtures: list[Fixture], *, first_gameweek: int = 14, gameweek_count: int = 2) -> pl.DataFrame:
+    team_fixtures = build_team_fixtures(fixtures, _PLANNER_TEAMS)
+    return build_fixture_planner(team_fixtures, first_gameweek=first_gameweek, gameweek_count=gameweek_count)
+
+
+def _planner_row(planner: pl.DataFrame, team_short: str) -> dict[str, object]:
+    return planner.filter(pl.col("team_short") == team_short).row(0, named=True)
+
+
+def test_fixture_planner_has_a_row_per_team_with_a_column_per_gameweek_then_the_summary() -> None:
+    planner = _planner([_fixture(event=14, home=1, away=2), _fixture(event=15, home=3, away=4)], gameweek_count=3)
+
+    assert planner.columns == ["team_short", "GW14", "GW15", "GW16", "average_difficulty", "games"]
+    assert sorted(planner["team_short"].to_list()) == ["ARS", "BOU", "CHE", "EVE"]
+
+
+def test_fixture_planner_cells_are_the_strip_cells() -> None:
+    planner = _planner([_fixture(event=14, home=1, away=2, home_difficulty=2, away_difficulty=5)])
+
+    assert _planner_row(planner, "ARS")["GW14"] == {"label": "BOU (H)", "difficulty": 2}
+
+
+def test_fixture_planner_averages_only_the_gameweeks_a_team_plays_in() -> None:
+    planner = _planner([_fixture(event=14, home=1, away=2, home_difficulty=2)], gameweek_count=2)
+
+    ars = _planner_row(planner, "ARS")
+    assert ars["average_difficulty"] == 2.0
+    assert ars["games"] == 1
+
+
+def test_fixture_planner_counts_a_double_gameweek_once_at_its_adjusted_score() -> None:
+    planner = _planner(
+        [
+            _fixture(event=14, home=1, away=2, home_difficulty=3, fixture_id=1),
+            _fixture(event=14, home=3, away=1, away_difficulty=4, fixture_id=2),
+            _fixture(event=15, home=1, away=4, home_difficulty=4, fixture_id=3),
+        ]
+    )
+
+    ars = _planner_row(planner, "ARS")
+    assert ars["average_difficulty"] == 3.0  # (3 - 1 + 4) / 2
+    assert ars["games"] == 2
+
+
+def test_fixture_planner_puts_the_easiest_run_first_and_breaks_ties_by_team_code() -> None:
+    planner = _planner(
+        [
+            _fixture(event=14, home=1, away=2, home_difficulty=4, away_difficulty=2, fixture_id=1),
+            _fixture(event=14, home=3, away=4, home_difficulty=3, away_difficulty=3, fixture_id=2),
+        ],
+        gameweek_count=1,
+    )
+
+    assert planner["team_short"].to_list() == ["BOU", "CHE", "EVE", "ARS"]
+
+
+def test_fixture_planner_puts_a_team_with_no_games_in_the_window_last() -> None:
+    planner = _planner(
+        [
+            _fixture(event=14, home=1, away=2, home_difficulty=5, away_difficulty=5, fixture_id=1),
+            _fixture(event=13, home=3, away=4, fixture_id=2),
+        ],
+        gameweek_count=1,
+    )
+
+    che = _planner_row(planner, "CHE")
+    assert che["average_difficulty"] is None
+    assert che["games"] == 0
+    assert planner["team_short"].to_list()[-2:] == ["CHE", "EVE"]
+
+
+@pytest.mark.parametrize("gameweek_count", [0, -1])
+def test_fixture_planner_rejects_fewer_than_one_gameweek(gameweek_count: int) -> None:
+    with pytest.raises(ValueError, match=f"gameweek_count must be at least 1, got {gameweek_count}"):
+        _planner([_fixture(event=14, home=1, away=2)], gameweek_count=gameweek_count)
+
+
+def test_load_next_gameweek_is_fpls_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(tmp_path, events=[Event(id=13, is_next=False), Event(id=14, is_next=True)], fixtures=[])
+
+    assert load_next_gameweek(tmp_path) == 14
+
+
+def test_load_next_gameweek_rejects_a_season_with_no_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(tmp_path, events=[Event(id=38, is_next=False)], fixtures=[])
+
+    with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
+        load_next_gameweek(tmp_path)
 
 
 def test_weighted_xgi_per_90_counts_an_assist_at_seven_tenths_of_a_goal() -> None:
