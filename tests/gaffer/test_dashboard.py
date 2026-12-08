@@ -5,6 +5,7 @@ import pytest
 
 from gaffer.dashboard import (
     ALL_POSITIONS,
+    DEFAULT_HIDDEN_COLUMNS,
     DEFAULT_MIN_MINUTES,
     DIFFICULTY_COLOURS,
     FIXTURE_TEXT_COLOUR,
@@ -22,6 +23,7 @@ from gaffer.dashboard import (
     fixture_style,
     hideable_columns,
     kickoff_label,
+    starting_hidden_columns,
 )
 
 
@@ -245,6 +247,20 @@ def test_hideable_columns_lists_both_views_once_each_with_fixtures_last() -> Non
         "GW14",
         "GW15",
     ]
+
+
+def test_starting_hidden_columns_hides_60_plus_and_weighted_xgi_before_any_unhide() -> None:
+    assert starting_hidden_columns(unhide_all_clicks=0) == ["xgi_w_per_90", "60_plus"]
+
+
+@pytest.mark.parametrize("clicks", [1, 2])
+def test_starting_hidden_columns_is_empty_once_unhide_all_is_clicked(clicks: int) -> None:
+    assert starting_hidden_columns(unhide_all_clicks=clicks) == []
+
+
+def test_default_hidden_columns_are_all_choices_the_multiselect_offers() -> None:
+    # marimo rejects a multiselect whose starting value isn't one of its options.
+    assert set(DEFAULT_HIDDEN_COLUMNS) <= set(hideable_columns(fixture_columns=[]))
 
 
 def test_columns_to_hide_skips_choices_the_current_view_does_not_show() -> None:

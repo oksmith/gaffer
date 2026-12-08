@@ -26,8 +26,10 @@ with app.setup:
     FORM_STATS = "Last N fixtures"
     FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
     DISPLAY_NAMES = {"team_short": "team"}
-    TEAM_COLUMN_WIDTH = 70  # pixels; enough for a three-letter team code
+    TEAM_COLUMN_WIDTH = 60  # pixels; enough for a three-letter team code
+    POSITION_COLUMN_WIDTH = 80  # pixels
     DIFFICULTY_COLUMN_WIDTH = 100  # pixels; the values are single digits
+    DEFAULT_HIDDEN_COLUMNS = ["xgi_w_per_90", "60_plus"]  # display names; still one click away
     DEFAULT_SORT_COLUMN = "xg_per_90"  # the display name, which is the same in both stats views
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
@@ -149,6 +151,12 @@ def hideable_columns(fixture_columns: list[str]) -> list[str]:
         if name not in columns:
             columns.append(name)
     return columns
+
+
+@app.function
+def starting_hidden_columns(unhide_all_clicks: int) -> list[str]:
+    """What the Hide columns box starts with: the defaults, or nothing once Unhide all has been clicked."""
+    return list(DEFAULT_HIDDEN_COLUMNS) if unhide_all_clicks == 0 else []
 
 
 @app.function
@@ -312,16 +320,21 @@ def _(
 
 @app.cell
 def _():
-    reset_columns_button = mo.ui.button(label="Reset columns")
-    return (reset_columns_button,)
+    # Its value counts clicks, so the Hide columns cell can tell "never clicked" from "clicked".
+    unhide_all_button = mo.ui.button(label="Unhide all columns", value=0, on_click=lambda clicks: clicks + 1)
+    return (unhide_all_button,)
 
 
 @app.cell
-def _(fixture_columns, reset_columns_button):
-    # Clicking the reset button reruns this cell, which recreates the multiselect with nothing selected.
+def _(fixture_columns, unhide_all_button):
+    # Clicking Unhide all reruns this cell, which recreates the multiselect with nothing selected.
     # Nothing here depends on the filters, so hidden columns stay hidden while the filters change.
-    hide_columns_select = mo.ui.multiselect(options=hideable_columns(fixture_columns), label="Hide columns")
-    column_controls = mo.hstack([hide_columns_select, reset_columns_button], justify="start")
+    hide_columns_select = mo.ui.multiselect(
+        options=hideable_columns(fixture_columns),
+        value=starting_hidden_columns(unhide_all_clicks=unhide_all_button.value),
+        label="Hide columns",
+    )
+    column_controls = mo.hstack([hide_columns_select, unhide_all_button], justify="start")
     return column_controls, hide_columns_select
 
 
@@ -353,7 +366,7 @@ def _(filtered, fixture_columns, fixture_legend, hide_columns_select, stats_radi
         selection=None,
         page_size=TABLE_PAGE_SIZE,
         format_mapping={"price": PRICE_FORMAT} | {column: fixture_label for column in fixture_columns},
-        column_widths={display_name("team_short"): TEAM_COLUMN_WIDTH},
+        column_widths={display_name("team_short"): TEAM_COLUMN_WIDTH, "position": POSITION_COLUMN_WIDTH},
         hidden_columns=columns_to_hide(selected=hide_columns_select.value, shown=displayed.columns),
         style_cell=_fixture_style,
         hover_template=_fixture_hover,
