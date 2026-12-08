@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import polars as pl
 import pytest
 
@@ -12,12 +14,14 @@ from gaffer.dashboard import (
     default_min_60_plus,
     default_min_minutes,
     default_order,
+    difficulty_style,
     display_name,
     filter_players,
     fixture_hover,
     fixture_label,
     fixture_style,
     hideable_columns,
+    kickoff_label,
 )
 
 
@@ -147,6 +151,60 @@ def test_fixture_style_leaves_a_blank_gameweek_unstyled() -> None:
 def test_fixture_style_rejects_a_difficulty_outside_fpls_scale(difficulty: int) -> None:
     with pytest.raises(ValueError, match=f"expected an FPL difficulty from 1 to 5, got {difficulty}"):
         fixture_style(FixtureCell(label="ARS (H)", difficulty=difficulty))
+
+
+_MIN_TEXT_CONTRAST = 4.5  # WCAG AA for normal-size text
+
+
+def _relative_luminance(hex_colour: str) -> float:
+    channels = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
+@pytest.mark.parametrize("difficulty", [1, 2, 3, 4, 5])
+def test_every_difficulty_colour_keeps_the_cell_text_readable(difficulty: int) -> None:
+    lighter, darker = sorted(
+        [_relative_luminance(DIFFICULTY_COLOURS[difficulty]), _relative_luminance(FIXTURE_TEXT_COLOUR)],
+        reverse=True,
+    )
+
+    assert (lighter + 0.05) / (darker + 0.05) >= _MIN_TEXT_CONTRAST
+
+
+@pytest.mark.parametrize("difficulty", [1, 2, 3, 4, 5])
+def test_difficulty_style_colours_by_difficulty_with_dark_text(difficulty: int) -> None:
+    assert difficulty_style(difficulty) == {
+        "backgroundColor": DIFFICULTY_COLOURS[difficulty],
+        "color": FIXTURE_TEXT_COLOUR,
+    }
+
+
+def test_difficulty_style_leaves_a_missing_difficulty_unstyled() -> None:
+    assert difficulty_style(None) == {}
+
+
+@pytest.mark.parametrize("difficulty", [0, 6])
+def test_difficulty_style_rejects_a_difficulty_outside_fpls_scale(difficulty: int) -> None:
+    with pytest.raises(ValueError, match=f"expected an FPL difficulty from 1 to 5, got {difficulty}"):
+        difficulty_style(difficulty)
+
+
+def test_kickoff_label_shows_gmt_kickoffs_unchanged_in_winter() -> None:
+    assert kickoff_label(datetime(2026, 12, 12, 15, 0, tzinfo=UTC)) == "Sat 12 Dec 15:00"
+
+
+def test_kickoff_label_shows_kickoffs_an_hour_ahead_of_utc_in_british_summer_time() -> None:
+    assert kickoff_label(datetime(2026, 8, 21, 19, 0, tzinfo=UTC)) == "Fri 21 Aug 20:00"
+
+
+def test_kickoff_label_shows_tbc_for_a_fixture_without_a_kickoff_time() -> None:
+    assert kickoff_label(None) == "TBC"
+
+
+def test_kickoff_label_rejects_a_kickoff_without_a_timezone() -> None:
+    with pytest.raises(ValueError, match="expected a timezone-aware kickoff time, got 2026-12-12 15:00:00"):
+        kickoff_label(datetime(2026, 12, 12, 15, 0))  # noqa: DTZ001  # the missing timezone is under test
 
 
 def test_fixture_hover_gives_the_difficulty_and_nothing_for_no_fixture() -> None:
