@@ -70,13 +70,24 @@ FORM_SCHEMA = [
 ]
 
 TEAM_FIXTURES_SCHEMA = [
+    "fixture_id",
     "team_id",
     "gameweek",
+    "kickoff_time",
     "opponent_id",
     "opponent_short",
     "is_home",
     "difficulty",
     "finished",
+]
+
+GAMEWEEK_FIXTURES_SCHEMA = [
+    "fixture_id",
+    "kickoff_time",
+    "home_team",
+    "home_difficulty",
+    "away_team",
+    "away_difficulty",
 ]
 
 
@@ -133,7 +144,9 @@ class Bootstrap(BaseModel, frozen=True, extra="ignore"):
 class Fixture(BaseModel, frozen=True, extra="ignore"):
     """The fields we read off each fixture."""
 
+    id: int
     event: int | None
+    kickoff_time: datetime | None
     team_h: int
     team_a: int
     team_h_difficulty: int
@@ -253,17 +266,23 @@ def build_team_fixtures(fixtures: list[Fixture], teams: list[Team]) -> pl.DataFr
     # FOR team_a.
     # So the home row takes team_h_difficulty and the away row takes team_a_difficulty - each team's own
     # column.
+    # The cast keeps the column a UTC datetime even when no fixture has a kickoff time yet (all nulls).
+    kickoff_time = pl.col("kickoff_time").cast(pl.Datetime("us", "UTC"))
     home = fx.select(
+        pl.col("id").alias("fixture_id"),
         pl.col("team_h").alias("team_id"),
         pl.col("event").alias("gameweek"),
+        kickoff_time,
         pl.col("team_a").alias("opponent_id"),
         pl.lit(True).alias("is_home"),
         pl.col("team_h_difficulty").alias("difficulty"),
         pl.col("finished"),
     )
     away = fx.select(
+        pl.col("id").alias("fixture_id"),
         pl.col("team_a").alias("team_id"),
         pl.col("event").alias("gameweek"),
+        kickoff_time,
         pl.col("team_h").alias("opponent_id"),
         pl.lit(False).alias("is_home"),
         pl.col("team_a_difficulty").alias("difficulty"),
@@ -348,6 +367,31 @@ def build_fixture_strip(team_fixtures: pl.DataFrame, first_gameweek: int, gamewe
     return strip
 
 
+def build_gameweek_fixtures(team_fixtures: pl.DataFrame, teams: list[Team], gameweek: int) -> pl.DataFrame:
+    """One row per fixture in `gameweek`, with each side's full name and own difficulty, by kickoff (TBC last)."""
+    team_names = pl.DataFrame([t.model_dump() for t in teams]).select(
+        pl.col("id").alias("team_id"),
+        pl.col("name").alias("team"),
+    )
+    sides = team_fixtures.filter(pl.col("gameweek") == gameweek).join(team_names, on="team_id", how="left")
+    home = sides.filter(pl.col("is_home")).select(
+        "fixture_id",
+        "kickoff_time",
+        pl.col("team").alias("home_team"),
+        pl.col("difficulty").alias("home_difficulty"),
+    )
+    away = sides.filter(~pl.col("is_home")).select(
+        "fixture_id",
+        pl.col("team").alias("away_team"),
+        pl.col("difficulty").alias("away_difficulty"),
+    )
+    return (
+        home.join(away, on="fixture_id", how="left")
+        .sort("kickoff_time", "fixture_id", nulls_last=True)
+        .select(GAMEWEEK_FIXTURES_SCHEMA)
+    )
+
+
 def _load_bootstrap(raw_dir: Path) -> Bootstrap:
     raw = storage.load_raw("bootstrap", raw_dir)
     if not isinstance(raw, dict):
@@ -370,14 +414,19 @@ def load_team_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
     return _load_team_fixtures(_load_bootstrap(raw_dir), raw_dir)
 
 
-def load_fixture_strip(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
-    bootstrap = _load_bootstrap(raw_dir)
+def _next_gameweek(bootstrap: Bootstrap) -> int:
     next_gameweeks = [event.id for event in bootstrap.events if event.is_next]
     if len(next_gameweeks) != 1:
         raise ValueError(f"expected exactly one next gameweek in bootstrap events, got {next_gameweeks}")
+    return next_gameweeks[0]
+
+
+def load_fixture_strip(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    bootstrap = _load_bootstrap(raw_dir)
+    next_gameweek = _next_gameweek(bootstrap)
     return build_fixture_strip(
         _load_team_fixtures(bootstrap, raw_dir),
-        first_gameweek=next_gameweeks[0],
+        first_gameweek=next_gameweek,
         gameweek_count=_FIXTURE_STRIP_GAMEWEEKS,
     )
 
@@ -388,3 +437,13 @@ def load_player_history(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
         raise TypeError(f"expected a JSON object from element_summaries.json, got {type(raw).__name__}")
     summaries = _element_summaries_adapter.validate_python(raw)
     return build_player_history(list(summaries.values()))
+
+
+def load_next_gameweek_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    bootstrap = _load_bootstrap(raw_dir)
+    next_gameweek = _next_gameweek(bootstrap)
+    return build_gameweek_fixtures(
+        _load_team_fixtures(bootstrap, raw_dir),
+        bootstrap.teams,
+        gameweek=next_gameweek,
+    )

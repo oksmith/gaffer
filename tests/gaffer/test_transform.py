@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import polars as pl
@@ -6,6 +7,7 @@ import pytest
 
 from gaffer.transform import (
     FORM_SCHEMA,
+    GAMEWEEK_FIXTURES_SCHEMA,
     PLAYER_HISTORY_SCHEMA,
     PLAYERS_SCHEMA,
     TEAM_FIXTURES_SCHEMA,
@@ -19,10 +21,12 @@ from gaffer.transform import (
     Team,
     build_fixture_strip,
     build_form,
+    build_gameweek_fixtures,
     build_player_history,
     build_players,
     build_team_fixtures,
     load_fixture_strip,
+    load_next_gameweek_fixtures,
     load_player_history,
 )
 
@@ -106,7 +110,19 @@ def test_players_schema_contract() -> None:
 
 
 def test_team_fixtures_reshapes_one_fixture_into_two_team_rows() -> None:
-    fixtures = [Fixture(event=5, team_h=1, team_a=2, team_h_difficulty=2, team_a_difficulty=4, finished=False)]
+    kickoff = datetime(2026, 12, 12, 15, 0, tzinfo=UTC)
+    fixtures = [
+        Fixture(
+            id=50,
+            event=5,
+            kickoff_time=kickoff,
+            team_h=1,
+            team_a=2,
+            team_h_difficulty=2,
+            team_a_difficulty=4,
+            finished=False,
+        )
+    ]
     teams = [Team(id=1, name="Arsenal", short_name="ARS"), Team(id=2, name="Liverpool", short_name="LIV")]
 
     team_fixtures = build_team_fixtures(fixtures, teams).sort("team_id")
@@ -114,24 +130,39 @@ def test_team_fixtures_reshapes_one_fixture_into_two_team_rows() -> None:
     assert team_fixtures.height == 2
 
     home = team_fixtures.row(0, named=True)
+    assert home["fixture_id"] == 50
     assert home["team_id"] == 1
     assert home["opponent_id"] == 2
     assert home["opponent_short"] == "LIV"
     assert home["is_home"] is True
     assert home["difficulty"] == 2
     assert home["gameweek"] == 5
+    assert home["kickoff_time"] == kickoff
     assert home["finished"] is False
 
     away = team_fixtures.row(1, named=True)
+    assert away["fixture_id"] == 50
     assert away["team_id"] == 2
     assert away["opponent_id"] == 1
     assert away["opponent_short"] == "ARS"
     assert away["is_home"] is False
     assert away["difficulty"] == 4
+    assert away["kickoff_time"] == kickoff
 
 
 def test_team_fixtures_schema_contract() -> None:
-    fixtures = [Fixture(event=1, team_h=1, team_a=2, team_h_difficulty=2, team_a_difficulty=4, finished=False)]
+    fixtures = [
+        Fixture(
+            id=1,
+            event=1,
+            kickoff_time=None,
+            team_h=1,
+            team_a=2,
+            team_h_difficulty=2,
+            team_a_difficulty=4,
+            finished=False,
+        )
+    ]
     teams = [Team(id=1, name="Arsenal", short_name="ARS"), Team(id=2, name="Liverpool", short_name="LIV")]
 
     team_fixtures = build_team_fixtures(fixtures, teams)
@@ -356,9 +387,20 @@ _STRIP_TEAMS = [
 ]
 
 
-def _fixture(*, event: int | None, home: int, away: int, home_difficulty: int = 3, away_difficulty: int = 3) -> Fixture:
+def _fixture(
+    *,
+    event: int | None,
+    home: int,
+    away: int,
+    home_difficulty: int = 3,
+    away_difficulty: int = 3,
+    fixture_id: int = 1,
+    kickoff: datetime | None = None,
+) -> Fixture:
     return Fixture(
+        id=fixture_id,
         event=event,
+        kickoff_time=kickoff,
         team_h=home,
         team_a=away,
         team_h_difficulty=home_difficulty,
@@ -449,7 +491,7 @@ def _write_raw(raw_dir: Path, *, events: list[Event], fixtures: list[Fixture]) -
         "events": [e.model_dump() for e in events],
     }
     (raw_dir / "bootstrap.json").write_text(json.dumps(bootstrap), encoding="utf-8")
-    (raw_dir / "fixtures.json").write_text(json.dumps([f.model_dump() for f in fixtures]), encoding="utf-8")
+    (raw_dir / "fixtures.json").write_text(json.dumps([f.model_dump(mode="json") for f in fixtures]), encoding="utf-8")
 
 
 def test_load_fixture_strip_starts_from_fpls_next_gameweek(tmp_path: Path) -> None:
@@ -470,6 +512,111 @@ def test_load_fixture_strip_rejects_a_season_with_no_next_gameweek(tmp_path: Pat
 
     with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
         load_fixture_strip(tmp_path)
+
+
+def _kickoff_at(day: int, hour: int) -> datetime:
+    return datetime(2026, 12, day, hour, 0, tzinfo=UTC)
+
+
+def _gameweek_fixtures(fixtures: list[Fixture], *, gameweek: int = 14) -> pl.DataFrame:
+    return build_gameweek_fixtures(build_team_fixtures(fixtures, _STRIP_TEAMS), _STRIP_TEAMS, gameweek=gameweek)
+
+
+def test_gameweek_fixtures_has_one_row_per_fixture_with_each_sides_own_difficulty() -> None:
+    kickoff = _kickoff_at(12, 15)
+    fixtures = _gameweek_fixtures(
+        [_fixture(event=14, home=1, away=2, home_difficulty=2, away_difficulty=5, fixture_id=7, kickoff=kickoff)]
+    )
+
+    assert fixtures.rows(named=True) == [
+        {
+            "fixture_id": 7,
+            "kickoff_time": kickoff,
+            "home_team": "Arsenal",
+            "home_difficulty": 2,
+            "away_team": "Bournemouth",
+            "away_difficulty": 5,
+        }
+    ]
+
+
+def test_gameweek_fixtures_keeps_only_the_chosen_gameweek() -> None:
+    fixtures = _gameweek_fixtures(
+        [
+            _fixture(event=13, home=1, away=2, fixture_id=1),
+            _fixture(event=14, home=2, away=3, fixture_id=2),
+            _fixture(event=15, home=3, away=1, fixture_id=3),
+            _fixture(event=None, home=1, away=3, fixture_id=4),
+        ]
+    )
+
+    assert fixtures["fixture_id"].to_list() == [2]
+
+
+def test_gameweek_fixtures_lists_both_of_a_double_gameweek_teams_fixtures() -> None:
+    fixtures = _gameweek_fixtures(
+        [
+            _fixture(event=14, home=1, away=2, fixture_id=1, kickoff=_kickoff_at(12, 15)),
+            _fixture(event=14, home=3, away=1, fixture_id=2, kickoff=_kickoff_at(15, 20)),
+        ]
+    )
+
+    assert fixtures.select("home_team", "away_team").rows() == [("Arsenal", "Bournemouth"), ("Chelsea", "Arsenal")]
+
+
+def test_gameweek_fixtures_are_ordered_by_kickoff_with_unscheduled_times_last() -> None:
+    fixtures = _gameweek_fixtures(
+        [
+            _fixture(event=14, home=1, away=2, fixture_id=1, kickoff=None),
+            _fixture(event=14, home=2, away=3, fixture_id=2, kickoff=_kickoff_at(13, 14)),
+            _fixture(event=14, home=3, away=1, fixture_id=3, kickoff=_kickoff_at(12, 15)),
+        ]
+    )
+
+    assert fixtures["fixture_id"].to_list() == [3, 2, 1]
+    assert fixtures["kickoff_time"].to_list()[-1] is None
+
+
+def test_gameweek_fixtures_kickoff_is_a_utc_datetime_even_when_none_are_scheduled() -> None:
+    fixtures = _gameweek_fixtures([_fixture(event=14, home=1, away=2, kickoff=None)])
+
+    assert fixtures["kickoff_time"].dtype == pl.Datetime("us", "UTC")
+
+
+def test_gameweek_fixtures_is_empty_with_full_schema_for_a_blank_gameweek() -> None:
+    fixtures = _gameweek_fixtures([_fixture(event=13, home=1, away=2)])
+
+    assert fixtures.is_empty()
+    assert fixtures.columns == GAMEWEEK_FIXTURES_SCHEMA
+
+
+def test_gameweek_fixtures_schema_contract() -> None:
+    fixtures = _gameweek_fixtures([_fixture(event=14, home=1, away=2)])
+
+    assert fixtures.columns == GAMEWEEK_FIXTURES_SCHEMA
+
+
+def test_load_next_gameweek_fixtures_uses_fpls_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(
+        tmp_path,
+        events=[Event(id=13, is_next=False), Event(id=14, is_next=True)],
+        fixtures=[
+            _fixture(event=13, home=1, away=2, fixture_id=1, kickoff=_kickoff_at(5, 15)),
+            _fixture(event=14, home=1, away=3, fixture_id=2, kickoff=_kickoff_at(12, 15)),
+        ],
+    )
+
+    fixtures = load_next_gameweek_fixtures(tmp_path)
+
+    assert fixtures["fixture_id"].to_list() == [2]
+    assert fixtures["kickoff_time"].to_list() == [_kickoff_at(12, 15)]
+
+
+def test_load_next_gameweek_fixtures_rejects_a_season_with_no_next_gameweek(tmp_path: Path) -> None:
+    _write_raw(tmp_path, events=[Event(id=38, is_next=False)], fixtures=[])
+
+    with pytest.raises(ValueError, match=r"expected exactly one next gameweek in bootstrap events, got \[\]"):
+        load_next_gameweek_fixtures(tmp_path)
 
 
 def test_weighted_xgi_per_90_counts_an_assist_at_seven_tenths_of_a_goal() -> None:

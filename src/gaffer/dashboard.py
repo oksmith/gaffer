@@ -1,10 +1,12 @@
 import marimo
 
 __generated_with = "0.24.0"
-app = marimo.App(width="full")
+app = marimo.App(width="full", app_title="FPL Dashboard")
 
 with app.setup:
+    from datetime import datetime
     from typing import TypedDict
+    from zoneinfo import ZoneInfo
 
     import marimo as mo
     import polars as pl
@@ -25,6 +27,7 @@ with app.setup:
     FORM_COLUMN_PREFIX = "form_"  # dropped for display; the Stats toggle already says which view is shown
     DISPLAY_NAMES = {"team_short": "team"}
     TEAM_COLUMN_WIDTH = 70  # pixels; enough for a three-letter team code
+    DIFFICULTY_COLUMN_WIDTH = 100  # pixels; the values are single digits
     DEFAULT_SORT_COLUMN = "xg_per_90"  # the display name, which is the same in both stats views
 
     # FPL's own traffic-light flags: "a" is fully available. "d" (doubtful) is yellow.
@@ -32,11 +35,20 @@ with app.setup:
     RED_STATUSES = frozenset({"i", "s", "u", "n"})
     YELLOW_STATUSES = frozenset({"d"})
 
-    # FPL fixture difficulty on a diverging scale: blue is easy, grey is the neutral 3, red is hard.
-    # Each arm's tints are lightness-matched, and dark text stays readable on all of them
-    # (>= 6.9:1), so cells read the same in light and dark themes.
-    DIFFICULTY_COLOURS = {1: "#84b9f3", 2: "#cce3fd", 3: "#efefef", 4: "#fdd6d6", 5: "#f4999a"}
+    # FPL fixture difficulty: blues for easy (1-3), reds for hard (4-5). 3 is the most common rating
+    # and counts as a fine fixture, so it's a pale blue that still reads as a coloured cell, not grey.
+    # 1 is as deep as dark text allows, and 5 a little lighter but still dark. Blue and red stay
+    # distinct with red-green colour blindness, and dark text keeps at least 4.5:1 contrast on every
+    # colour, so cells read the same in light and dark themes.
+    DIFFICULTY_COLOURS = {1: "#4190ea", 2: "#6aa6ea", 3: "#dcecfc", 4: "#f9c4c4", 5: "#eb6f71"}
     FIXTURE_TEXT_COLOUR = "#1f1f1f"
+
+    # All timestamps on the dashboard are in UK time, as the Premier League and FPL show them.
+    # FPL stores kickoff times in UTC.
+    UK_TIMEZONE = ZoneInfo("Europe/London")
+    KICKOFF_FORMAT = "%a %d %b %H:%M"  # e.g. "Sat 12 Dec 15:00"
+    UNSCHEDULED_KICKOFF = "TBC"
+    FIXTURE_DIFFICULTY_COLUMNS = ["home_difficulty", "away_difficulty"]
 
     IDENTITY_COLUMNS = [
         "name",
@@ -162,14 +174,29 @@ def fixture_label(fixture: FixtureCell | None) -> str:
 @app.function
 def fixture_style(fixture: FixtureCell | None) -> dict[str, str]:
     """CSS colouring a fixture-strip cell by its difficulty; unstyled for a blank gameweek."""
-    if fixture is None:
+    return {} if fixture is None else difficulty_style(fixture["difficulty"])
+
+
+@app.function
+def difficulty_style(difficulty: int | None) -> dict[str, str]:
+    """CSS colouring a cell by FPL difficulty; unstyled when there's no difficulty."""
+    if difficulty is None:
         return {}
-    difficulty = fixture["difficulty"]
     if difficulty not in DIFFICULTY_COLOURS:
         raise ValueError(
             f"expected an FPL difficulty from {min(DIFFICULTY_COLOURS)} to {max(DIFFICULTY_COLOURS)}, got {difficulty}"
         )
     return {"backgroundColor": DIFFICULTY_COLOURS[difficulty], "color": FIXTURE_TEXT_COLOUR}
+
+
+@app.function
+def kickoff_label(kickoff: datetime | None) -> str:
+    """A kickoff time as shown in UK time, or TBC when FPL hasn't scheduled one."""
+    if kickoff is None:
+        return UNSCHEDULED_KICKOFF
+    if kickoff.tzinfo is None:
+        raise ValueError(f"expected a timezone-aware kickoff time, got {kickoff}")
+    return kickoff.astimezone(UK_TIMEZONE).strftime(KICKOFF_FORMAT)
 
 
 @app.function
@@ -181,7 +208,7 @@ def fixture_hover(fixture: FixtureCell | None) -> str:
 @app.cell
 def _():
     mo.md("""
-    # gaffer — player table
+    # gaffer
     """)
     return
 
@@ -192,7 +219,8 @@ def _():
     fixture_columns = [column for column in fixture_strip.columns if column != "team_id"]
     players = transform.load_players().join(fixture_strip, on="team_id", how="left")
     player_history = transform.load_player_history()
-    return fixture_columns, player_history, players
+    next_fixtures = transform.load_next_gameweek_fixtures()
+    return fixture_columns, next_fixtures, player_history, players
 
 
 @app.cell
@@ -206,8 +234,7 @@ def _():
         show_value=True,
     )
     view_controls = mo.hstack([stats_radio, form_window_slider], justify="start")
-    view_controls
-    return form_window_slider, stats_radio
+    return form_window_slider, stats_radio, view_controls
 
 
 @app.cell
@@ -228,8 +255,7 @@ def _(form_window_slider):
         show_value=True,
     )
     nailed_controls = mo.hstack([min_starts_slider, min_60_plus_slider], justify="start")
-    nailed_controls
-    return min_60_plus_slider, min_starts_slider
+    return min_60_plus_slider, min_starts_slider, nailed_controls
 
 
 @app.cell
@@ -259,8 +285,7 @@ def _(players):
     hide_red_checkbox = mo.ui.checkbox(value=True, label="Hide red-flagged (injured/suspended/left club)")
     hide_yellow_checkbox = mo.ui.checkbox(value=False, label="Hide yellow-flagged (doubtful)")
     controls = mo.hstack([position_dropdown, min_minutes_slider, hide_red_checkbox, hide_yellow_checkbox])
-    controls
-    return hide_red_checkbox, hide_yellow_checkbox, min_minutes_slider, position_dropdown
+    return controls, hide_red_checkbox, hide_yellow_checkbox, min_minutes_slider, position_dropdown
 
 
 @app.cell
@@ -296,8 +321,8 @@ def _(fixture_columns, reset_columns_button):
     # Clicking the reset button reruns this cell, which recreates the multiselect with nothing selected.
     # Nothing here depends on the filters, so hidden columns stay hidden while the filters change.
     hide_columns_select = mo.ui.multiselect(options=hideable_columns(fixture_columns), label="Hide columns")
-    mo.hstack([hide_columns_select, reset_columns_button], justify="start")
-    return (hide_columns_select,)
+    column_controls = mo.hstack([hide_columns_select, reset_columns_button], justify="start")
+    return column_controls, hide_columns_select
 
 
 @app.cell
@@ -333,7 +358,32 @@ def _(filtered, fixture_columns, fixture_legend, hide_columns_select, stats_radi
         style_cell=_fixture_style,
         hover_template=_fixture_hover,
     )
-    mo.vstack([fixture_legend, table])
+    players_table = mo.vstack([fixture_legend, table])
+    return (players_table,)
+
+
+@app.cell
+def _(fixture_legend, next_fixtures):
+    # marimo calls this for every cell in the table. Only the difficulty columns hold a difficulty.
+    def _difficulty_style(_row_id, column, difficulty):
+        return difficulty_style(difficulty) if column in FIXTURE_DIFFICULTY_COLUMNS else {}
+
+    fixtures_table = mo.ui.table(
+        next_fixtures.drop("fixture_id"),
+        selection=None,
+        page_size=TABLE_PAGE_SIZE,
+        format_mapping={"kickoff_time": kickoff_label},
+        column_widths={column: DIFFICULTY_COLUMN_WIDTH for column in FIXTURE_DIFFICULTY_COLUMNS},
+        style_cell=_difficulty_style,
+    )
+    fixtures_page = mo.vstack([mo.md("All timestamps are in UK time."), fixture_legend, fixtures_table])
+    return (fixtures_page,)
+
+
+@app.cell
+def _(column_controls, controls, fixtures_page, nailed_controls, players_table, view_controls):
+    players_page = mo.vstack([view_controls, nailed_controls, controls, column_controls, players_table])
+    mo.ui.tabs({"Players": players_page, "Fixtures": fixtures_page}, lazy=True)
     return
 
 
