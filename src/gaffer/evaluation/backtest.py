@@ -9,7 +9,8 @@ import polars as pl
 
 from gaffer import storage
 from gaffer.config import PREDICTIONS_DIR, RAW_DIR
-from gaffer.history.gameweeks import TARGET_HORIZONS, load_player_gameweeks, sum_over_next_gameweeks
+from gaffer.history.gameweeks import TARGET_HORIZONS, load_player_gameweeks
+from gaffer.history.schedule import count_upcoming_fixtures, load_played_schedule
 from gaffer.predictors import rolling_points
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,8 @@ _PREDICTORS: dict[str, Predictor] = {"rolling-points": rolling_points.predict}
 
 # The fixture counts come from the schedule as it was finally played. At the deadline a manager
 # might not yet have known about a postponement or a rearranged double, so this is a small, known
-# leak about when games happened, never about what happened in them.
+# leak about when games happened, never about what happened in them. Likewise a player's fixtures
+# follow the club they actually played for, so a January transfer is known before it happens.
 # TODO(oksmith): Figure out if there's a better way to handle this, or the known leak is unavoidable.
 _FIXTURE_COUNTS = [f"fixtures_next_{horizon}" for horizon in TARGET_HORIZONS]
 UPCOMING_SCHEMA = ["season", "gameweek", "code", *_FIXTURE_COUNTS]
@@ -52,23 +54,20 @@ PREDICTIONS_SCHEMA = list(_PREDICTIONS_DTYPES)
 
 
 def run_backtest(
-    gameweeks: pl.DataFrame, predictor: Predictor, *, name: str, include_earlier_seasons: bool = False
+    gameweeks: pl.DataFrame,
+    predictor: Predictor,
+    *,
+    schedule: pl.DataFrame,
+    name: str,
+    include_earlier_seasons: bool = False,
 ) -> pl.DataFrame:
     """`predictor`'s predictions for every player at every gameweek, with the points they actually scored.
 
     At each gameweek the predictor sees only rows from before it: this season's, plus earlier
-    seasons' when `include_earlier_seasons` is set.
+    seasons' when `include_earlier_seasons` is set. Its fixture counts come from `schedule`.
     """
     gameweeks = gameweeks.sort("season", "code", "gameweek")
-    upcoming = gameweeks.select(
-        "season",
-        "gameweek",
-        "code",
-        *(
-            sum_over_next_gameweeks("fixture_count", horizon).alias(f"fixtures_next_{horizon}")
-            for horizon in TARGET_HORIZONS
-        ),
-    )
+    upcoming = count_upcoming_fixtures(schedule, gameweeks)
 
     predicted = []
     for season, gameweek in gameweeks.select("season", "gameweek").unique().sort("season", "gameweek").iter_rows():
@@ -128,7 +127,8 @@ def main() -> None:
     # The live season comes from the `fetch-data` snapshot, so predictions run up to the latest gameweek
     # where data has been checked and bonus points confirmed.
     gameweeks = load_player_gameweeks(live_raw_dir=RAW_DIR)
-    predictions = run_backtest(gameweeks, _PREDICTORS[args.predictor], name=args.predictor)
+    schedule = load_played_schedule(live_raw_dir=RAW_DIR)
+    predictions = run_backtest(gameweeks, _PREDICTORS[args.predictor], schedule=schedule, name=args.predictor)
 
     parquet = io.BytesIO()
     predictions.write_parquet(parquet)

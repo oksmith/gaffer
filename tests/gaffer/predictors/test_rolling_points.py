@@ -3,6 +3,7 @@ import polars as pl
 from gaffer.evaluation import backtest
 from gaffer.history.gameweeks import TARGET_HORIZONS
 from gaffer.predictors import rolling_points
+from support.schedules import schedule_from_counts
 
 _SEASON = "2024-25"
 
@@ -101,7 +102,9 @@ def test_the_baseline_runs_through_the_backtest() -> None:
         **{f"points_next_{horizon}": pl.lit(None, pl.Int64) for horizon in TARGET_HORIZONS}
     )
 
-    predictions = backtest.run_backtest(gameweeks, rolling_points.predict, name="rolling-points")
+    predictions = backtest.run_backtest(
+        gameweeks, rolling_points.predict, schedule=schedule_from_counts(gameweeks), name="rolling-points"
+    )
 
     at_gameweek_three = predictions.filter(pl.col("gameweek") == 3, pl.col("horizon") == 1)
     assert at_gameweek_three.get_column("prediction").to_list() == [6.0]

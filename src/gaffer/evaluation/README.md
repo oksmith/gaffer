@@ -24,6 +24,8 @@ run up to the latest gameweek FPL has finished checking.
   this season only, unless `include_earlier_seasons` is set.
 - `upcoming`: the players to predict, i.e. everyone with a row at t, with
   `fixtures_next_1/3/5`, their fixture counts over each horizon. Counts only, no results.
+  They're counted from the played schedule (`schedule.load_played_schedule`), passed in
+  as `run_backtest(..., schedule=...)`.
 
 So a predictor can't see anything from t onwards. A leakage test checks this guarantee.
 
@@ -50,6 +52,10 @@ So a predictor can't see anything from t onwards. A leakage test checks this gua
   At the deadline, a manager might not have known about a postponement or a rearranged
   double yet. That's a small leak about *when* games happened, never about what happened
   in them.
+- **Players' fixtures follow the club they played for.** A backtest at GW18 already
+  counts a January signing's fixtures for their new club. Like the point above, it's
+  about where they played, never what they did there. Rows affected by a transfer may
+  need leaving out of test-set evaluation later.
 - **Warm-up.** Without earlier seasons, early-season predictions rest on few gameweeks and
   are noisy. Evaluation can leave out the first gameweeks for every predictor alike.
 
