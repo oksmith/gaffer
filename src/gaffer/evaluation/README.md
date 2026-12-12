@@ -1,0 +1,57 @@
+# gaffer.evaluation
+
+Backtests: predictions for every past gameweek, made as if at the time, to compare
+predictors against each other and against what actually happened.
+
+## Running a backtest
+
+```bash
+uv run fetch-history                            # once, if data/historical/fpl/ is empty
+uv run backtest --predictor rolling-points
+```
+
+This runs the predictor over every season and writes `data/predictions/{predictor}.parquet`
+(gitignored). The predictors are in `gaffer.predictors`.
+
+## How the runner works
+
+`run_backtest` walks every (season, gameweek t) in order. At t the predictor is given:
+
+- `history`: every per-gameweek row (see `gaffer/history/README.md`) from before t. That's
+  this season only, unless `include_earlier_seasons` is set.
+- `upcoming`: the players to predict, i.e. everyone with a row at t, with
+  `fixtures_next_1/3/5`, their fixture counts over each horizon. Counts only, no results.
+
+So a predictor can't see anything from t onwards. A leakage test checks this guarantee.
+
+## The predictions table
+
+**One row per player per gameweek per horizon.** Keyed on (`season`, `gameweek`, `code`,
+`horizon`, `predictor`).
+
+| season  | gameweek | code   | horizon | prediction | actual | predictor      |
+|---------|----------|--------|---------|------------|--------|----------------|
+| 2024-25 | 24       | 118748 | 1       | 14.4       | 29     | rolling-points |
+| 2024-25 | 24       | 118748 | 3       | 36.0       | 63     | rolling-points |
+| 2024-25 | 24       | 118748 | 5       | 50.4       | 84     | rolling-points |
+
+- `horizon` is 1, 3 or 5 gameweeks, starting at t.
+- `actual` is the points scored over the horizon (`points_next_n`). It's null when the
+  horizon runs past the season's last gameweek. Those rows can't be scored.
+- `prediction` is null when the predictor has nothing to go on, e.g. a player's first
+  gameweek of the season for the rolling-points baseline.
+
+## Known quirks
+
+- **The schedule is as played.** Fixture counts come from the fixtures as finally played.
+  At the deadline, a manager might not have known about a postponement or a rearranged
+  double yet. That's a small leak about *when* games happened, never about what happened
+  in them.
+- **Warm-up.** Without earlier seasons, early-season predictions rest on few gameweeks and
+  are noisy. Evaluation can leave out the first gameweeks for every predictor alike.
+
+## Predictors
+
+- **`rolling-points`** (`gaffer.predictors.rolling_points`): points per fixture over the
+  player's last 5 gameweeks with a fixture (fewer in the warm-up), times their fixtures in
+  the horizon. A double gameweek predicts about twice a single, and a blank predicts 0.

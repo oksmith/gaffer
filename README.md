@@ -22,3 +22,19 @@ uv run marimo run src/gaffer/dashboard.py
 ```
 
 To edit the dashboard itself rather than just view it, use `marimo edit` instead of `marimo run`.
+
+## Historical data and backtests
+
+Download past seasons' FPL data (writes to `data/historical/fpl/`; see
+`src/gaffer/history/README.md`):
+
+```bash
+uv run fetch-history
+```
+
+Backtest a predictor over every season (writes `data/predictions/`; see
+`src/gaffer/evaluation/README.md`):
+
+```bash
+uv run backtest --predictor rolling-points
+```
