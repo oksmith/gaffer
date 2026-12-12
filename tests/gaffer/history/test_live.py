@@ -2,11 +2,11 @@ import logging
 from pathlib import Path
 
 import pytest
-from live_files import arsenal_v_burnley, history_row, write_snapshot
-from vaastav_files import match, write_season
 
 from gaffer import storage
 from gaffer.history import fixtures, live
+from support.live_files import arsenal_v_burnley, history_row, write_snapshot
+from support.vaastav_files import match, write_season
 
 
 def test_the_live_table_has_the_same_schema_as_vaastavs(tmp_path: Path) -> None:

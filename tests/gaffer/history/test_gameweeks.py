@@ -2,11 +2,11 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from live_files import arsenal_v_burnley, write_snapshot
-from vaastav_files import match, player_row, write_csv, write_season
 
 from gaffer import storage
 from gaffer.history import gameweeks
+from support.live_files import arsenal_v_burnley, write_snapshot
+from support.vaastav_files import match, player_row, write_csv, write_season
 
 
 def _load_gameweeks(history_dir: Path, *seasons: str) -> pl.DataFrame:

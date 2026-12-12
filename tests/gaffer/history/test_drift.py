@@ -2,10 +2,10 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from live_files import arsenal_v_burnley, write_snapshot
-from vaastav_files import match, write_season
 
 from gaffer.history import drift
+from support.live_files import arsenal_v_burnley, write_snapshot
+from support.vaastav_files import match, write_season
 
 _SEASON = "2026-27"
 # vaastav test files only get xG columns when written with them, and the live snapshot always has them.
