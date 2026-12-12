@@ -42,3 +42,26 @@ def test_write_is_atomic_on_failure(tmp_path: Path) -> None:
 
     # the real file is untouched — still the old, complete contents
     assert storage.load_raw("bootstrap", tmp_path) == {"version": "good"}
+
+
+def test_save_file_writes_the_bytes_and_creates_missing_folders(tmp_path: Path) -> None:
+    path = tmp_path / "2016-17" / "gws" / "merged_gw.csv"
+
+    storage.save_file(path, b"name,goals\nSaka,1\n")
+
+    assert path.read_bytes() == b"name,goals\nSaka,1\n"
+
+
+def test_save_file_replaces_an_existing_file(tmp_path: Path) -> None:
+    path = tmp_path / "teams.csv"
+    storage.save_file(path, b"old")
+
+    storage.save_file(path, b"new")
+
+    assert path.read_bytes() == b"new"
+
+
+def test_save_file_leaves_no_temporary_file_behind(tmp_path: Path) -> None:
+    storage.save_file(tmp_path / "teams.csv", b"id,name\n")
+
+    assert [p.name for p in tmp_path.iterdir()] == ["teams.csv"]

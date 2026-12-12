@@ -17,3 +17,4 @@ REQUEST_DELAY = 0.0
 # Where we store all the data
 DATA_DIR = Path(__file__).resolve().parents[2] / "data"  # repo-root/data
 RAW_DIR = DATA_DIR / "raw"
+FPL_HISTORY_DIR = DATA_DIR / "historical" / "fpl"
