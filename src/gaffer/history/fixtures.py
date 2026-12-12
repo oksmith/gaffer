@@ -131,6 +131,17 @@ _TEAM_DTYPES: dict[str, pl.DataType] = {"id": pl.Int64(), "name": pl.String()}
 # master_team_list.csv names the teams of seasons without a teams.csv.
 _TEAM_LIST_DTYPES: dict[str, pl.DataType] = {"season": pl.String(), "team": pl.Int64(), "team_name": pl.String()}
 
+# What `build_season_fixtures` takes, whatever the source: each player's per-fixture rows (as in
+# merged_gw.csv, with the gameweek as `gw`), the season's players, and its team names.
+GAMEWEEK_ROWS_SCHEMA = pl.Schema(
+    {
+        ("gw" if column == "GW" else column): dtype
+        for column, dtype in (_GAMEWEEK_DTYPES | _LATER_GAMEWEEK_DTYPES).items()
+    }
+)
+PLAYERS_SCHEMA = pl.Schema(_PLAYER_DTYPES)
+TEAM_NAMES_SCHEMA = pl.Schema({"team_id": pl.Int64(), "team_name": pl.String()})
+
 
 def load_player_fixtures(history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS) -> pl.DataFrame:
     """One row per player per played fixture, for each of `seasons`, keyed on (season, code, fixture_id)."""
@@ -144,7 +155,6 @@ def load_player_fixtures(history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str
 
 def _load_season(history_dir: Path, season: str) -> pl.DataFrame:
     season_dir = history_dir / season
-
     encoding = "latin-1" if season in _LATIN_1_SEASONS else "utf-8"
     gameweeks = _read_csv(
         (season_dir / "gws" / "merged_gw.csv").read_bytes().decode(encoding),
@@ -153,6 +163,35 @@ def _load_season(history_dir: Path, season: str) -> pl.DataFrame:
         later_dtypes=_LATER_GAMEWEEK_DTYPES,
         may_be_empty=_UNPLAYED_EMPTY_COLUMNS,
     ).rename({"GW": "gw"})
+    players = _read_csv(
+        (season_dir / "players_raw.csv").read_text(encoding="utf-8"),
+        label=f"{season}/players_raw.csv",
+        dtypes=_PLAYER_DTYPES,
+    )
+    return build_season_fixtures(
+        season, gameweeks=gameweeks, players=players, team_names=_team_names(history_dir, season)
+    )
+
+
+def build_season_fixtures(
+    season: str, *, gameweeks: pl.DataFrame, players: pl.DataFrame, team_names: pl.DataFrame
+) -> pl.DataFrame:
+    """One season's per-fixture table from its validated rows, players and team names, whatever their source.
+
+    Raises
+    ------
+    ValueError
+        If an input doesn't have its schema (GAMEWEEK_ROWS_SCHEMA, PLAYERS_SCHEMA, TEAM_NAMES_SCHEMA),
+        or the rows break a rule: conflicting duplicates, a player or team with no record, a fixture
+        with rows for only one side, or an unknown element_type.
+    """
+    for name, table, schema in (
+        ("gameweeks", gameweeks, GAMEWEEK_ROWS_SCHEMA),
+        ("players", players, PLAYERS_SCHEMA),
+        ("team_names", team_names, TEAM_NAMES_SCHEMA),
+    ):
+        if table.schema != schema:
+            raise ValueError(f"{season}: {name} has schema {dict(table.schema)}, expected {dict(schema)}")
 
     played = gameweeks.filter(pl.col("team_h_score").is_not_null())
     played = played.unique(maintain_order=True)
@@ -162,15 +201,14 @@ def _load_season(history_dir: Path, season: str) -> pl.DataFrame:
         raise ValueError(f"{season}: conflicting rows for (element, fixture) {pairs}")
 
     with_teams = played.join(_teams_by_side(played, season), on=["fixture", "was_home"], how="left")
-    with_players = with_teams.join(_players(season_dir, season), on="element", how="left")
+    with_players = with_teams.join(_positions(players, season), on="element", how="left")
     missing = with_players.filter(pl.col("code").is_null())
     if not missing.is_empty():
         elements = sorted(set(missing.get_column("element")))
-        raise ValueError(f"{season}: players missing from players_raw.csv: {elements}")
+        raise ValueError(f"{season}: no player record for elements {elements}")
 
-    names = _team_names(history_dir, season)
-    named = with_players.join(names, on="team_id", how="left").join(
-        names.rename({"team_id": "opponent_team", "team_name": "opponent_name"}), on="opponent_team", how="left"
+    named = with_players.join(team_names, on="team_id", how="left").join(
+        team_names.rename({"team_id": "opponent_team", "team_name": "opponent_name"}), on="opponent_team", how="left"
     )
     unnamed = named.filter(pl.col("team_name").is_null()).get_column("team_id").to_list()
     unnamed += named.filter(pl.col("opponent_name").is_null()).get_column("opponent_team").to_list()
@@ -224,13 +262,8 @@ def _teams_by_side(played: pl.DataFrame, season: str) -> pl.DataFrame:
     return sides
 
 
-def _players(season_dir: Path, season: str) -> pl.DataFrame:
+def _positions(players: pl.DataFrame, season: str) -> pl.DataFrame:
     """Each player's code, name and position. Assistant managers get a null position."""
-    players = _read_csv(
-        (season_dir / "players_raw.csv").read_text(encoding="utf-8"),
-        label=f"{season}/players_raw.csv",
-        dtypes=_PLAYER_DTYPES,
-    )
     unknown = players.filter(~pl.col("element_type").is_in([*_POSITIONS, _ASSISTANT_MANAGER]))
     if not unknown.is_empty():
         player = unknown.row(0, named=True)
