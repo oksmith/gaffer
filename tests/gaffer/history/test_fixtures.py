@@ -2,10 +2,10 @@ from pathlib import Path
 
 import polars as pl
 import pytest
-from vaastav_files import match, player_row, write_csv, write_season, write_team_list
 
 from gaffer import storage
 from gaffer.history import fixtures
+from support.vaastav_files import match, player_row, write_csv, write_season, write_team_list
 
 
 def _load(history_dir: Path, *seasons: str) -> pl.DataFrame:

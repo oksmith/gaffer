@@ -1,3 +1,5 @@
+import gzip
+import json
 from pathlib import Path
 
 import httpx
@@ -66,7 +68,9 @@ def test_partial_failure_collects_rest_and_records_failed(tmp_path: Path) -> Non
     calls: list[str] = []
     client = _mock_fpl_client(_valid_bootstrap([1, 2, 3]), fail_ids=frozenset({2}), calls=calls)
 
-    report = fetch_data.fetch_live_fpl_data(client, raw_dir=tmp_path, delay=0.0, sleep=lambda _s: None)
+    report = fetch_data.fetch_live_fpl_data(
+        client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+    )
 
     # Check what we expect for a partial failure
     assert report.n_ok == 2
@@ -83,14 +87,15 @@ def test_save_raw_before_validate_and_aborts_on_drift(tmp_path: Path) -> None:
     client = _mock_fpl_client(bad_bootstrap, calls=calls)
 
     with pytest.raises(ValidationError):
-        fetch_data.fetch_live_fpl_data(client, raw_dir=tmp_path, delay=0.0, sleep=lambda _s: None)
+        fetch_data.fetch_live_fpl_data(
+            client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+        )
 
     # snapshot was written BEFORE validation blew up i.e. we can inspect what broke
     assert storage.load_raw("bootstrap", tmp_path) == bad_bootstrap
 
-    # validation aborted before the loop and before fixtures i.e. no wasted API calls
+    # validation aborted before the element-summary loop i.e. no wasted API calls
     assert not any("element-summary" in path for path in calls)
-    assert not any("fixtures" in path for path in calls)
 
 
 def test_envelope_drift_wrong_type_is_caught(tmp_path: Path) -> None:
@@ -99,7 +104,9 @@ def test_envelope_drift_wrong_type_is_caught(tmp_path: Path) -> None:
     client = _mock_fpl_client(bad_bootstrap)
 
     with pytest.raises(ValidationError):
-        fetch_data.fetch_live_fpl_data(client, raw_dir=tmp_path, delay=0.0, sleep=lambda _s: None)
+        fetch_data.fetch_live_fpl_data(
+            client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+        )
 
 
 def test_element_missing_id_is_caught(tmp_path: Path) -> None:
@@ -113,13 +120,17 @@ def test_element_missing_id_is_caught(tmp_path: Path) -> None:
     client = _mock_fpl_client(bad_bootstrap)
 
     with pytest.raises(ValidationError):
-        fetch_data.fetch_live_fpl_data(client, raw_dir=tmp_path, delay=0.0, sleep=lambda _s: None)
+        fetch_data.fetch_live_fpl_data(
+            client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+        )
 
 
 def test_report_is_accurate_on_clean_run(tmp_path: Path) -> None:
     client = _mock_fpl_client(_valid_bootstrap([10, 20, 30, 40]))
 
-    report = fetch_data.fetch_live_fpl_data(client, raw_dir=tmp_path, delay=0.0, sleep=lambda _s: None)
+    report = fetch_data.fetch_live_fpl_data(
+        client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+    )
 
     assert report.n_ok == 4
     assert report.failed_ids == []
@@ -129,3 +140,28 @@ def test_report_is_accurate_on_clean_run(tmp_path: Path) -> None:
     raw = storage.load_raw("fetch_report", tmp_path)
     assert isinstance(raw, dict)
     assert raw["n_ok"] == 4
+
+
+def test_fetch_archives_the_bootstrap_and_fixtures(tmp_path: Path) -> None:
+    bootstrap = _valid_bootstrap([1])
+    client = _mock_fpl_client(bootstrap, fixtures=[{"id": 9}])
+
+    fetch_data.fetch_live_fpl_data(
+        client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+    )
+
+    [snapshot] = (tmp_path / "snapshots").iterdir()
+    assert json.loads(gzip.decompress((snapshot / "bootstrap.json.gz").read_bytes())) == bootstrap
+    assert json.loads(gzip.decompress((snapshot / "fixtures.json.gz").read_bytes())) == [{"id": 9}]
+
+
+def test_a_bootstrap_that_fails_validation_is_still_archived(tmp_path: Path) -> None:
+    client = _mock_fpl_client({"elements": "not a list"})
+
+    with pytest.raises(ValidationError):
+        fetch_data.fetch_live_fpl_data(
+            client, raw_dir=tmp_path, snapshots_dir=tmp_path / "snapshots", delay=0.0, sleep=lambda _s: None
+        )
+
+    [snapshot] = (tmp_path / "snapshots").iterdir()
+    assert json.loads(gzip.decompress((snapshot / "bootstrap.json.gz").read_bytes())) == {"elements": "not a list"}
