@@ -316,3 +316,171 @@ def test_an_empty_cell_in_a_required_column_raises(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match=r"2024-25/gws/merged_gw.csv: empty cells in \['minutes'\]"):
         _load(tmp_path, "2024-25")
+
+
+def _load_gameweeks(history_dir: Path, *seasons: str) -> pl.DataFrame:
+    return fpl.load_player_gameweeks(history_dir, seasons=seasons)
+
+
+def _player(table: pl.DataFrame, element: int) -> pl.DataFrame:
+    return table.filter(pl.col("element") == element).sort("gameweek")
+
+
+def _three_gameweeks_with_a_blank(**stats: object) -> list[dict]:
+    """Arsenal (10) play every gameweek, Burnley (20) blank in GW2, and Chelsea (30) join in GW2."""
+    return (
+        _match(1, 1, home=(1, 10), away=(2, 20), **stats)
+        + _match(2, 2, home=(1, 10), away=(3, 30), **stats)
+        + _match(3, 3, home=(2, 20), away=(1, 10), **stats)
+    )
+
+
+def test_gameweeks_have_one_row_per_player_per_gameweek(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank())
+
+    table = _load_gameweeks(tmp_path, "2024-25")
+
+    assert table.columns == fpl.PLAYER_GAMEWEEKS_SCHEMA
+    assert table.group_by("code").len().sort("code").rows() == [(1010, 3), (1020, 3), (1030, 2)]
+
+
+def test_a_double_gameweek_sums_its_fixtures(tmp_path: Path) -> None:
+    rows = [
+        _player_row(10, fixture=1, gameweek=1, opponent=2, home=True, total_points=2, minutes=90, value=55),
+        _player_row(20, fixture=1, gameweek=1, opponent=1, home=False),
+        _player_row(30, fixture=2, gameweek=1, opponent=1, home=True),
+        _player_row(10, fixture=2, gameweek=1, opponent=3, home=False, total_points=9, minutes=85, value=55),
+    ]
+    _write_season(tmp_path, "2024-25", rows)
+
+    gameweek = _player(_load_gameweeks(tmp_path, "2024-25"), 10)
+
+    assert gameweek.select("fixture_count", "total_points", "minutes", "price").rows() == [(2, 11, 175, 5.5)]
+
+
+def test_a_blank_gameweek_has_no_fixtures_and_no_points(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank(total_points=3, minutes=90))
+
+    burnley = _player(_load_gameweeks(tmp_path, "2024-25"), 20)
+
+    assert burnley.select("gameweek", "fixture_count", "total_points", "minutes").rows() == [
+        (1, 1, 3, 90),
+        (2, 0, 0, 0),
+        (3, 1, 3, 90),
+    ]
+
+
+def test_a_blank_gameweek_keeps_the_team_but_has_no_price(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank())
+
+    blank = _player(_load_gameweeks(tmp_path, "2024-25"), 20).filter(pl.col("gameweek") == 2)
+
+    assert blank.select("team_name", "position", "price", "selected").row(0) == ("Burnley", "MID", None, None)
+
+
+def test_a_player_has_no_rows_before_their_first_fixture(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank())
+
+    chelsea = _player(_load_gameweeks(tmp_path, "2024-25"), 30)
+
+    assert chelsea.select("gameweek", "fixture_count").rows() == [(2, 1), (3, 0)]
+
+
+def test_a_gameweek_nobody_played_is_a_blank_for_everyone(tmp_path: Path) -> None:
+    rows = _match(1, 1, home=(1, 10), away=(2, 20)) + _match(2, 3, home=(2, 20), away=(1, 10))
+    _write_season(tmp_path, "2022-23", rows)
+
+    table = _load_gameweeks(tmp_path, "2022-23").filter(pl.col("gameweek") == 2)
+
+    assert table.select("element", "fixture_count").sort("element").rows() == [(10, 0), (20, 0)]
+
+
+def test_a_stat_the_season_has_is_zero_on_a_blank(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank(expected_goals="0.4"))
+
+    burnley = _player(_load_gameweeks(tmp_path, "2024-25"), 20)
+
+    assert burnley.get_column("opta_xg").to_list() == [0.4, 0.0, 0.4]
+
+
+def test_a_stat_the_season_lacks_stays_null(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2021-22", _three_gameweeks_with_a_blank())
+
+    burnley = _player(_load_gameweeks(tmp_path, "2021-22"), 20)
+
+    assert burnley.get_column("opta_xg").to_list() == [None, None, None]
+
+
+def test_the_team_follows_a_player_who_changes_club(tmp_path: Path) -> None:
+    rows = (
+        _match(1, 1, home=(1, 10), away=(2, 20))
+        + _match(2, 2, home=(3, 10), away=(2, 21))
+        + _match(3, 3, home=(1, 11), away=(2, 20))
+    )
+    _write_season(tmp_path, "2024-25", rows)
+
+    moved = _player(_load_gameweeks(tmp_path, "2024-25"), 10)
+
+    assert moved.get_column("team_name").to_list() == ["Arsenal", "Chelsea", "Chelsea"]
+
+
+def test_a_gameweek_with_fixtures_for_two_clubs_takes_the_later_club(tmp_path: Path) -> None:
+    rows = _match(1, 1, home=(1, 10), away=(2, 20), kickoff_time="2024-08-17T14:00:00Z") + _match(
+        2, 1, home=(3, 10), away=(2, 21), kickoff_time="2024-08-20T19:00:00Z"
+    )
+    _write_season(tmp_path, "2024-25", rows)
+
+    moved = _player(_load_gameweeks(tmp_path, "2024-25"), 10)
+
+    assert moved.select("fixture_count", "team_name").rows() == [(2, "Chelsea")]
+
+
+def test_targets_sum_the_points_of_the_next_gameweeks(tmp_path: Path) -> None:
+    rows = []
+    for gameweek in range(1, 6):
+        rows += _match(gameweek, gameweek, home=(1, 10), away=(2, 20), total_points=gameweek)
+    _write_season(tmp_path, "2024-25", rows)
+
+    arsenal = _player(_load_gameweeks(tmp_path, "2024-25"), 10)
+
+    assert arsenal.select("points_next_1", "points_next_3", "points_next_5").rows() == [
+        (1, 6, 15),
+        (2, 9, None),
+        (3, 12, None),
+        (4, None, None),
+        (5, None, None),
+    ]
+
+
+def test_targets_count_a_blank_as_zero_points(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank(total_points=4))
+
+    burnley = _player(_load_gameweeks(tmp_path, "2024-25"), 20)
+
+    assert burnley.get_column("points_next_3").to_list() == [8, None, None]
+
+
+def test_targets_end_at_each_seasons_own_last_gameweek(tmp_path: Path) -> None:
+    _write_season(tmp_path, "2025-26", _three_gameweeks_with_a_blank(total_points=1))
+    _write_season(tmp_path, "2026-27", _match(1, 1, home=(1, 10), away=(2, 20), total_points=1))
+
+    table = _load_gameweeks(tmp_path, "2025-26", "2026-27").filter(pl.col("element") == 10)
+
+    assert table.select("season", "gameweek", "points_next_1", "points_next_3").sort("season", "gameweek").rows() == [
+        ("2025-26", 1, 1, 3),
+        ("2025-26", 2, 1, None),
+        ("2025-26", 3, 1, None),
+        ("2026-27", 1, 1, None),
+    ]
+
+
+def test_a_season_with_no_gameweeks_yet_gives_no_gameweek_rows(tmp_path: Path) -> None:
+    header = ",".join(_player_row(1, fixture=1, gameweek=1, opponent=2, home=True))
+    storage.save_file(tmp_path / "2026-27" / "gws" / "merged_gw.csv", f"{header}\n".encode())
+    _write_csv(tmp_path / "2026-27" / "players_raw.csv", [{"id": 1, "code": 1, "element_type": 1, "web_name": "A"}])
+    _write_csv(tmp_path / "2026-27" / "teams.csv", [{"id": 1, "name": "Arsenal"}])
+
+    table = _load_gameweeks(tmp_path, "2026-27")
+
+    assert table.is_empty()
+    assert table.columns == fpl.PLAYER_GAMEWEEKS_SCHEMA
