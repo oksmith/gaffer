@@ -18,10 +18,12 @@ uv run fetch-data
 Start the dashboard (run `fetch-data` first, or there's nothing in `data/raw/` to load):
 
 ```bash
-uv run marimo run src/gaffer/dashboard.py
+uv run dashboard
 ```
 
-To edit the dashboard itself rather than just view it, use `marimo edit` instead of `marimo run`.
+This runs `marimo run src/gaffer/dashboard.py`, and passes on any extra options, e.g.
+`uv run dashboard --port 8080`. To edit the dashboard itself rather than just view it, run
+`uv run marimo edit src/gaffer/dashboard.py`.
 
 ## Historical data and backtests
 
