@@ -41,7 +41,7 @@ _SUMMED_COLUMNS = [
 ]
 # Set once per gameweek, so a double's fixtures agree on them, and a blank has none.
 _GAMEWEEK_COLUMNS = ["price", "selected", "transfers_in", "transfers_out", "transfers_balance"]
-_TARGET_HORIZONS = (1, 3, 5)
+TARGET_HORIZONS = (1, 3, 5)
 
 PLAYER_GAMEWEEKS_SCHEMA = [
     "season",
@@ -53,7 +53,7 @@ PLAYER_GAMEWEEKS_SCHEMA = [
     "fixture_count",
     *_SUMMED_COLUMNS,
     *_GAMEWEEK_COLUMNS,
-    *(f"points_next_{horizon}" for horizon in _TARGET_HORIZONS),
+    *(f"points_next_{horizon}" for horizon in TARGET_HORIZONS),
 ]
 
 
@@ -97,17 +97,20 @@ def load_player_gameweeks(history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[st
             *(_zero_on_blank_if_the_season_has_it(column) for column in _SUMMED_COLUMNS),
         )
     )
-    # Every player's rows run without gaps to the season's last gameweek, so a window of n rows
-    # starting here is the next n gameweeks, and it's incomplete (null) when it runs past the end.
     targets = [
-        pl.col("total_points")
-        .rolling_sum(horizon)
-        .shift(1 - horizon)
-        .over(player_season)
-        .alias(f"points_next_{horizon}")
-        for horizon in _TARGET_HORIZONS
+        sum_over_next_gameweeks("total_points", horizon).alias(f"points_next_{horizon}") for horizon in TARGET_HORIZONS
     ]
     return gameweeks.with_columns(targets).select(PLAYER_GAMEWEEKS_SCHEMA)
+
+
+def sum_over_next_gameweeks(column: str, horizon: int) -> pl.Expr:
+    """The sum of `column` over this gameweek and the `horizon` - 1 after it, for a table sorted by gameweek.
+
+    Null when the window runs past the season's last gameweek.
+    """
+    # Every player's rows run without gaps to the season's last gameweek, so a window of n rows
+    # starting here is the next n gameweeks, and it's incomplete (null) when it runs past the end.
+    return pl.col(column).rolling_sum(horizon).shift(1 - horizon).over("season", "code")
 
 
 def _sum_keeping_null(column: str) -> pl.Expr:

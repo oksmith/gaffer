@@ -1,0 +1,106 @@
+"""Walks the per-gameweek table forward, asking a predictor for each gameweek's predictions from earlier data only."""
+
+from collections.abc import Callable
+
+import polars as pl
+
+from gaffer.history.gameweeks import TARGET_HORIZONS, sum_over_next_gameweeks
+
+# A predictor is given `history`, every per-gameweek row from before the gameweek it predicts, and
+# `upcoming`, the players to predict with their fixture counts (UPCOMING_SCHEMA). It returns one
+# row per player and horizon: code, horizon, prediction.
+type Predictor = Callable[[pl.DataFrame, pl.DataFrame], pl.DataFrame]
+
+# The fixture counts come from the schedule as it was finally played. At the deadline a manager
+# might not yet have known about a postponement or a rearranged double, so this is a small, known
+# leak about when games happened, never about what happened in them.
+# TODO(oksmith): Figure out if there's a better way to handle this, or the known leak is unavoidable.
+_FIXTURE_COUNTS = [f"fixtures_next_{horizon}" for horizon in TARGET_HORIZONS]
+UPCOMING_SCHEMA = ["season", "gameweek", "code", *_FIXTURE_COUNTS]
+
+_PREDICTOR_OUTPUT_DTYPES = pl.Schema(
+    {
+        "code": pl.Int64(),
+        "horizon": pl.Int64(),
+        "prediction": pl.Float64(),
+    }
+)
+_PREDICTIONS_DTYPES = pl.Schema(
+    {
+        "season": pl.String(),
+        "gameweek": pl.Int64(),
+        "code": pl.Int64(),
+        "horizon": pl.Int64(),
+        "prediction": pl.Float64(),
+        "actual": pl.Int64(),
+        "predictor": pl.String(),
+    }
+)
+PREDICTIONS_SCHEMA = list(_PREDICTIONS_DTYPES)
+
+
+def run_backtest(
+    gameweeks: pl.DataFrame, predictor: Predictor, *, name: str, include_earlier_seasons: bool = False
+) -> pl.DataFrame:
+    """`predictor`'s predictions for every player at every gameweek, with the points they actually scored.
+
+    At each gameweek the predictor sees only rows from before it: this season's, plus earlier
+    seasons' when `include_earlier_seasons` is set.
+    """
+    gameweeks = gameweeks.sort("season", "code", "gameweek")
+    upcoming = gameweeks.select(
+        "season",
+        "gameweek",
+        "code",
+        *(
+            sum_over_next_gameweeks("fixture_count", horizon).alias(f"fixtures_next_{horizon}")
+            for horizon in TARGET_HORIZONS
+        ),
+    )
+
+    predicted = []
+    for season, gameweek in gameweeks.select("season", "gameweek").unique().sort("season", "gameweek").iter_rows():
+        earlier_seasons = pl.col("season") < season if include_earlier_seasons else pl.lit(False)
+        history = gameweeks.filter(earlier_seasons | ((pl.col("season") == season) & (pl.col("gameweek") < gameweek)))
+        players = upcoming.filter(pl.col("season") == season, pl.col("gameweek") == gameweek)
+        output = _checked(predictor(history, players), players, where=f"{season} GW{gameweek}")
+        predicted.append(output.with_columns(pl.lit(season).alias("season"), pl.lit(gameweek).alias("gameweek")))
+    if not predicted:
+        return pl.DataFrame(schema=_PREDICTIONS_DTYPES)
+
+    actuals = gameweeks.unpivot(
+        index=["season", "gameweek", "code"],
+        on=[f"points_next_{horizon}" for horizon in TARGET_HORIZONS],
+        variable_name="horizon",
+        value_name="actual",
+    ).with_columns(pl.col("horizon").str.extract(r"(\d+)$").cast(pl.Int64))
+    return (
+        pl.concat(predicted)
+        .join(actuals, on=["season", "gameweek", "code", "horizon"], how="left")
+        .with_columns(pl.lit(name).alias("predictor"))
+        .select(PREDICTIONS_SCHEMA)
+        .cast(_PREDICTIONS_DTYPES)
+    )
+
+
+def _checked(output: pl.DataFrame, players: pl.DataFrame, *, where: str) -> pl.DataFrame:
+    """The predictor's output, if it has exactly one prediction for each player and horizon."""
+    if output.columns != list(_PREDICTOR_OUTPUT_DTYPES):
+        raise ValueError(
+            f"{where}: the predictor returned columns {output.columns}, expected {list(_PREDICTOR_OUTPUT_DTYPES)}"
+        )
+    output = output.cast(_PREDICTOR_OUTPUT_DTYPES)
+    keys = ["code", "horizon"]
+    duplicated = output.filter(pl.struct(keys).is_duplicated()).select(keys).unique()
+    if not duplicated.is_empty():
+        raise ValueError(f"{where}: more than one prediction for (code, horizon) {sorted(duplicated.rows())}")
+    expected = players.select("code").join(
+        pl.DataFrame({"horizon": TARGET_HORIZONS}, schema={"horizon": pl.Int64}), how="cross"
+    )
+    missing = expected.join(output, on=keys, how="anti")
+    if not missing.is_empty():
+        raise ValueError(f"{where}: no prediction for (code, horizon) {sorted(missing.rows())}")
+    unexpected = output.join(expected, on=keys, how="anti").select(keys)
+    if not unexpected.is_empty():
+        raise ValueError(f"{where}: unexpected predictions for (code, horizon) {sorted(unexpected.rows())}")
+    return output
