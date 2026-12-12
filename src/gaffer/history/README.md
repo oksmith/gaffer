@@ -1,0 +1,111 @@
+# gaffer.history
+
+Historical FPL data for training and benchmarking, from 2016-17 to the live season.
+
+## Getting the data
+
+```bash
+uv run fetch-history
+```
+
+This downloads vaastav's [Fantasy-Premier-League](https://github.com/vaastav/Fantasy-Premier-League)
+files (MIT licence) into the gitignored `data/historical/fpl/`, keeping vaastav's layout
+(e.g. `2024-25/gws/merged_gw.csv`). Downloads are pinned to one vaastav commit,
+`VAASTAV_COMMIT` in `vaastav.py`. `source.json` records which commit a folder came from,
+and fetching into it from a different commit is refused. Files already on disk are skipped.
+
+## The tables
+
+Both tables are built in memory from those files, by `fixtures.py` and `gameweeks.py`;
+nothing is cached on disk.
+Loading every season takes well under a second.
+
+```python
+from gaffer.history.fixtures import load_player_fixtures
+from gaffer.history.gameweeks import load_player_gameweeks
+
+player_fixtures = load_player_fixtures()  # every season
+player_gameweeks = load_player_gameweeks(seasons=("2024-25",))  # or just some
+```
+
+### Per-fixture table: `fixtures.load_player_fixtures()`
+
+**One row per player per played fixture.** Keyed on (`season`, `code`, `fixture_id`).
+A player in a double gameweek has two rows for that gameweek; a player in a blank
+gameweek has none.
+
+Mohamed Salah in 2024-25 (a few of the 48 columns):
+
+| season  | gameweek | fixture_id | kickoff_time            | code   | web_name | team_name | opponent_name | is_home | minutes | total_points | opta_xg | price |
+|---------|----------|------------|-------------------------|--------|----------|-----------|---------------|---------|---------|--------------|---------|-------|
+| 2024-25 | 14       | 139        | 2024-12-04 19:30:00 UTC | 118748 | M.Salah  | Liverpool | Newcastle     | false   | 90      | 18           | 0.68    | 13.2  |
+| 2024-25 | 16       | 155        | 2024-12-14 15:00:00 UTC | 118748 | M.Salah  | Liverpool | Fulham        | true    | 90      | 5            | 0.22    | 13.4  |
+| 2024-25 | 24       | 232        | 2025-02-01 15:00:00 UTC | 118748 | M.Salah  | Liverpool | Bournemouth   | false   | 87      | 16           | 0.88    | 13.7  |
+| 2024-25 | 24       | 144        | 2025-02-12 19:30:00 UTC | 118748 | M.Salah  | Liverpool | Everton       | false   | 90      | 13           | 0.27    | 13.7  |
+
+Liverpool blanked in GW15 (the Everton game was postponed), so there's no GW15 row. The
+game was replayed in GW24, which made it a double: two rows.
+
+What the columns hold:
+
+- **Who and when:** `season`, `gameweek`, `fixture_id`, `kickoff_time` (UTC), `code`,
+  `element`, `web_name`, `position` (GK/DEF/MID/FWD), `team_*`, `opponent_*`, `is_home`,
+  and the score.
+- **Stats:** FPL's per-fixture stats under FPL's names (`minutes`, `total_points`,
+  `goals_scored`, `bps`, `ict_index`, ...), plus `price` in £m, ownership and transfers.
+- **Stats only some seasons have** are null elsewhere:
+  - `opta_xg`, `opta_xa`, `opta_xgi`, `opta_xgc` and `starts` exist from 2022-23.
+  - `defcon` exists from 2025-26.
+  - `tackles`, `recoveries` and `clearances_blocks_interceptions` exist for 2016-17 to
+    2018-19 and from 2025-26.
+
+### Per-gameweek table: `gameweeks.load_player_gameweeks()`
+
+**One row per player per gameweek**, from the player's first fixture of the season to
+the season's last gameweek. Keyed on (`season`, `code`, `gameweek`). This is the table
+the prediction targets hang off.
+
+- **A double gameweek** is one row: its fixtures' stats are summed, and
+  `fixture_count` is 2.
+- **A blank gameweek** is a row with `fixture_count` 0, and 0 points, 0 minutes and so
+  on. A stat the season doesn't have stays null rather than becoming 0. Price, ownership
+  and transfers are null, and the team carries over from the previous gameweek.
+- Opponent, home/away and fixture ids are left out, because a double has two of each.
+  Use the per-fixture table for anything that needs them.
+
+The same player, gameweek by gameweek:
+
+| season  | gameweek | code   | web_name | team_name | fixture_count | minutes | total_points | opta_xg | price | points_next_1 | points_next_3 | points_next_5 |
+|---------|----------|--------|----------|-----------|---------------|---------|--------------|---------|-------|---------------|---------------|---------------|
+| 2024-25 | 14       | 118748 | M.Salah  | Liverpool | 1             | 90      | 18           | 0.68    | 13.2  | 18            | 23            | 53            |
+| 2024-25 | 15       | 118748 | M.Salah  | Liverpool | 0             | 0       | 0            | 0.0     | null  | 0             | 26            | 51            |
+| 2024-25 | 16       | 118748 | M.Salah  | Liverpool | 1             | 90      | 5            | 0.22    | 13.4  | 5             | 35            | 58            |
+| 2024-25 | 24       | 118748 | M.Salah  | Liverpool | 2             | 177     | 29           | 1.15    | 13.7  | 29            | 63            | 84            |
+| 2024-25 | 37       | 118748 | M.Salah  | Liverpool | 1             | 90      | 2            | 0.83    | 13.6  | 2             | null          | null          |
+| 2024-25 | 38       | 118748 | M.Salah  | Liverpool | 1             | 90      | 10           | 0.43    | 13.6  | 10            | null          | null          |
+
+**Targets:** `points_next_n` is the points from this gameweek and the n − 1 after it,
+counting a blank as 0. So GW14's `points_next_3` is 18 + 0 + 5 = 23. A target is null
+when its window runs past the season's last gameweek in the data: GW38 for finished
+seasons, the latest played gameweek for the live season. Null means "not enough data
+yet", never a partial sum.
+
+## Season quirks
+
+- **Player identity:** `code` is the same player in every season. `element` is a
+  per-season id; don't join seasons on it.
+- **2016-17 to 2018-19:** `merged_gw.csv` is latin-1, not UTF-8. These seasons have no
+  `teams.csv`, so team names come from vaastav's `master_team_list.csv`.
+- **2019-20:** FPL numbered the post-lockdown gameweeks 39–47. They're renumbered 30–38,
+  and `interrupted_season` is true for the whole season. The 59 rows for fixtures
+  postponed from GW29 at lockdown, which were never played in GW29, are dropped.
+- **2022-23:** GW7 was called off, so it's a blank for every player.
+- **2024-25:** assistant managers (element_type 5, from that season's chip) are dropped.
+- **Dropped columns:** vaastav's `xP` is left out on purpose. It was recorded after each
+  gameweek, so it would leak the result into training data.
+- **Positions** are GK/DEF/MID/FWD, but the live dashboard uses FPL's full names
+  ("Goalkeeper"), so match on one or the other deliberately.
+- **The schedule is as played.** Each gameweek's fixtures are the ones finally played
+  there. At the time, a rearranged fixture or a double may not yet have been known, so
+  anything that looks ahead at future fixtures sees a slightly tidier schedule than a
+  manager did at the deadline.
