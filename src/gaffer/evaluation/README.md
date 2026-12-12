@@ -7,11 +7,14 @@ predictors against each other and against what actually happened.
 
 ```bash
 uv run fetch-history                            # once, if data/historical/fpl/ is empty
+uv run fetch-data                               # for the live season, as often as you like
 uv run backtest --predictor rolling-points
 ```
 
 This runs the predictor over every season and writes `data/predictions/{predictor}.parquet`
-(gitignored). The predictors are in `gaffer.predictors`.
+(gitignored). The predictors are in `gaffer.predictors`. Finished seasons come from
+vaastav, and the live season from `fetch-data`'s snapshot in `data/raw/`, so predictions
+run up to the latest gameweek FPL has finished checking.
 
 ## How the runner works
 

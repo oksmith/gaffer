@@ -1,6 +1,8 @@
 from pathlib import Path
 
 import polars as pl
+import pytest
+from live_files import arsenal_v_burnley, write_snapshot
 from vaastav_files import match, player_row, write_csv, write_season
 
 from gaffer import storage
@@ -173,3 +175,66 @@ def test_a_season_with_no_gameweeks_yet_gives_no_gameweek_rows(tmp_path: Path) -
 
     assert table.is_empty()
     assert table.columns == gameweeks.PLAYER_GAMEWEEKS_SCHEMA
+
+
+def _write_both_sources(tmp_path: Path) -> None:
+    """vaastav's 2025-26 and 2026-27, with 4 and 1 points per player, and a live 2026-27 snapshot with 9."""
+    write_season(tmp_path / "history", "2025-26", match(1, 1, home=(1, 10), away=(2, 20), total_points=4))
+    write_season(tmp_path / "history", "2026-27", match(1, 1, home=(1, 10), away=(2, 20), total_points=1))
+    write_snapshot(tmp_path / "raw", arsenal_v_burnley(1, 1, total_points=9))
+
+
+def _points_by_season(table: pl.DataFrame) -> list[tuple[str, list[int]]]:
+    return table.group_by("season").agg(pl.col("total_points").sort()).sort("season").rows()
+
+
+def test_the_live_season_comes_from_the_live_snapshot_when_given_one(tmp_path: Path) -> None:
+    _write_both_sources(tmp_path)
+
+    table = gameweeks.load_player_gameweeks(
+        tmp_path / "history", seasons=("2025-26", "2026-27"), live_raw_dir=tmp_path / "raw"
+    )
+
+    assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [9, 9])]
+
+
+def test_without_a_live_snapshot_every_season_comes_from_vaastav(tmp_path: Path) -> None:
+    _write_both_sources(tmp_path)
+
+    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2025-26", "2026-27"))
+
+    assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [1, 1])]
+
+
+def test_vaastav_needs_no_copy_of_the_live_season(tmp_path: Path) -> None:
+    write_season(tmp_path / "history", "2025-26", match(1, 1, home=(1, 10), away=(2, 20), total_points=4))
+    write_snapshot(tmp_path / "raw", arsenal_v_burnley(1, 1, total_points=9))
+
+    table = gameweeks.load_player_gameweeks(
+        tmp_path / "history", seasons=("2025-26", "2026-27"), live_raw_dir=tmp_path / "raw"
+    )
+
+    assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [9, 9])]
+
+
+def test_the_live_snapshot_is_ignored_when_its_season_is_not_asked_for(tmp_path: Path) -> None:
+    _write_both_sources(tmp_path)
+
+    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2025-26",), live_raw_dir=tmp_path / "raw")
+
+    assert _points_by_season(table) == [("2025-26", [4, 4])]
+
+
+def test_only_the_live_season_can_be_asked_for(tmp_path: Path) -> None:
+    _write_both_sources(tmp_path)
+
+    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2026-27",), live_raw_dir=tmp_path / "raw")
+
+    assert _points_by_season(table) == [("2026-27", [9, 9])]
+
+
+def test_asking_for_no_seasons_with_a_live_snapshot_raises(tmp_path: Path) -> None:
+    _write_both_sources(tmp_path)
+
+    with pytest.raises(ValueError, match="no seasons given"):
+        gameweeks.load_player_gameweeks(tmp_path / "history", seasons=(), live_raw_dir=tmp_path / "raw")
