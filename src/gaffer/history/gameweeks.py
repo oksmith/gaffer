@@ -6,6 +6,7 @@ import polars as pl
 
 from gaffer.config import FPL_HISTORY_DIR
 from gaffer.history.fixtures import load_player_fixtures
+from gaffer.history.live import load_live_player_fixtures, load_live_season
 from gaffer.history.vaastav import SEASONS
 
 # Constant within a player's season, so a blank gameweek carries them over from the last fixture.
@@ -57,13 +58,31 @@ PLAYER_GAMEWEEKS_SCHEMA = [
 ]
 
 
-def load_player_gameweeks(history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS) -> pl.DataFrame:
+def load_player_gameweeks(
+    history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS, *, live_raw_dir: Path | None = None
+) -> pl.DataFrame:
     """One row per player per gameweek, from their first fixture to the end of the season, with targets.
 
     A double's fixtures are summed and a blank has no fixtures. `points_next_n` is the points from
     this gameweek and the n - 1 after it, null when that runs past the season's last gameweek.
+    Seasons come from vaastav, except that with `live_raw_dir` (`fetch-data`'s snapshot) the live
+    season comes from the snapshot instead, which is fresher than vaastav's pinned copy.
     """
-    fixtures = load_player_fixtures(history_dir, seasons)
+    if not seasons:
+        raise ValueError("no seasons given")
+
+    if live_raw_dir is None:
+        fixtures = load_player_fixtures(history_dir, seasons)
+    else:
+        live_season = load_live_season(live_raw_dir)
+        vaastav_seasons = tuple(season for season in seasons if season != live_season)
+        tables = [load_player_fixtures(history_dir, vaastav_seasons)] if vaastav_seasons else []
+        if live_season in seasons:
+            tables.append(load_live_player_fixtures(live_raw_dir))
+
+        # Get combined fixtures from historic (vaastav) and current (live) season data
+        fixtures = pl.concat(tables)
+
     keys = ["season", "code", "gameweek"]
     played = (
         fixtures.sort("kickoff_time", "fixture_id")

@@ -1,0 +1,95 @@
+"""Writes small `fetch-data`-shaped snapshots (bootstrap and element summaries) for the history tests."""
+
+from pathlib import Path
+
+from gaffer import storage
+
+TEAMS = [{"id": 1, "name": "Arsenal"}, {"id": 2, "name": "Burnley"}]
+
+
+def history_row(element: int, *, fixture: int, gameweek: int, opponent: int, home: bool, **stats: object) -> dict:
+    """One entry of an element-summary's history, typed as the FPL API sends it (decimals as strings)."""
+    row: dict[str, object] = {
+        "element": element,
+        "fixture": fixture,
+        "round": gameweek,
+        "kickoff_time": "2026-08-21T19:00:00Z",
+        "opponent_team": opponent,
+        "was_home": home,
+        "team_h_score": 2,
+        "team_a_score": 1,
+        "value": 55,
+        "influence": "0.0",
+        "creativity": "0.0",
+        "threat": "0.0",
+        "ict_index": "0.0",
+        "expected_goals": "0.00",
+        "expected_assists": "0.00",
+        "expected_goal_involvements": "0.00",
+        "expected_goals_conceded": "0.00",
+    }
+    for column in (
+        "minutes",
+        "starts",
+        "total_points",
+        "goals_scored",
+        "assists",
+        "clean_sheets",
+        "goals_conceded",
+        "own_goals",
+        "penalties_saved",
+        "penalties_missed",
+        "yellow_cards",
+        "red_cards",
+        "saves",
+        "bonus",
+        "bps",
+        "selected",
+        "transfers_in",
+        "transfers_out",
+        "transfers_balance",
+        "defensive_contribution",
+        "tackles",
+        "recoveries",
+        "clearances_blocks_interceptions",
+    ):
+        row[column] = 0
+    return row | stats
+
+
+def arsenal_v_burnley(fixture: int, gameweek: int, **stats: object) -> list[dict]:
+    """Arsenal's player 10 at home to Burnley's player 20, as live history rows."""
+    return [
+        history_row(10, fixture=fixture, gameweek=gameweek, opponent=2, home=True, **stats),
+        history_row(20, fixture=fixture, gameweek=gameweek, opponent=1, home=False, **stats),
+    ]
+
+
+def write_snapshot(
+    raw_dir: Path,
+    history: list[dict],
+    *,
+    checked_gameweeks: tuple[int, ...] = (1, 2, 3),
+    first_deadline: str = "2026-08-21T17:30:00Z",
+    element_types: dict[int, int] | None = None,
+) -> None:
+    """A bootstrap and element summaries like `fetch-data` saves, for gameweeks 1 to 3."""
+    elements = sorted({row["element"] for row in history} | set(element_types or {}))
+    types = element_types or {}
+    bootstrap = {
+        "elements": [
+            {"id": e, "code": 1000 + e, "element_type": types.get(e, 3), "web_name": f"Web {e}"} for e in elements
+        ],
+        "teams": TEAMS,
+        "events": [
+            {
+                "id": gameweek,
+                "deadline_time": first_deadline if gameweek == 1 else "2026-09-01T17:30:00Z",
+                "data_checked": gameweek in checked_gameweeks,
+            }
+            for gameweek in (1, 2, 3)
+        ],
+    }
+    summaries = {e: {"history": [row for row in history if row["element"] == e]} for e in elements}
+    storage.save_raw("bootstrap", bootstrap, raw_dir)
+    storage.save_raw("element_summaries", summaries, raw_dir)

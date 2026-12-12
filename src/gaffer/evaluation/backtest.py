@@ -8,7 +8,7 @@ from collections.abc import Callable
 import polars as pl
 
 from gaffer import storage
-from gaffer.config import PREDICTIONS_DIR
+from gaffer.config import PREDICTIONS_DIR, RAW_DIR
 from gaffer.history.gameweeks import TARGET_HORIZONS, load_player_gameweeks, sum_over_next_gameweeks
 from gaffer.predictors import rolling_points
 
@@ -122,8 +122,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest a predictor over every season and save its predictions.")
     parser.add_argument("--predictor", required=True, choices=sorted(_PREDICTORS))
     args = parser.parse_args()
+
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
-    predictions = run_backtest(load_player_gameweeks(), _PREDICTORS[args.predictor], name=args.predictor)
+
+    # The live season comes from the `fetch-data` snapshot, so predictions run up to the latest gameweek
+    # where data has been checked and bonus points confirmed.
+    gameweeks = load_player_gameweeks(live_raw_dir=RAW_DIR)
+    predictions = run_backtest(gameweeks, _PREDICTORS[args.predictor], name=args.predictor)
+
     parquet = io.BytesIO()
     predictions.write_parquet(parquet)
     path = storage.save_file(PREDICTIONS_DIR / f"{args.predictor}.parquet", parquet.getvalue())

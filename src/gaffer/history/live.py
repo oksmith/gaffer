@@ -131,6 +131,11 @@ def load_live_player_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
     )
 
 
+def load_live_season(raw_dir: Path = RAW_DIR) -> str:
+    """The season `fetch-data`'s snapshot is from, e.g. "2026-27"."""
+    return _season(LiveBootstrap.model_validate(storage.load_raw("bootstrap", raw_dir)).events)
+
+
 def _season(gameweeks: list[LiveGameweek]) -> str:
     """The season the snapshot is from, e.g. "2026-27", from the year of GW1's deadline."""
     start = min(gameweeks, key=lambda gameweek: gameweek.id).deadline_time.year

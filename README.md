@@ -33,7 +33,8 @@ uv run fetch-history
 ```
 
 Backtest a predictor over every season (writes `data/predictions/`; see
-`src/gaffer/evaluation/README.md`):
+`src/gaffer/evaluation/README.md`). The live season comes from `fetch-data`'s snapshot, so
+run `fetch-data` first:
 
 ```bash
 uv run backtest --predictor rolling-points

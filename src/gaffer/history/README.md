@@ -28,6 +28,17 @@ player_fixtures = load_player_fixtures()  # every season
 player_gameweeks = load_player_gameweeks(seasons=("2024-25",))  # or just some
 ```
 
+### The live season
+
+`live.load_live_player_fixtures()` builds the live season's per-fixture table from
+`fetch-data`'s snapshot in `data/raw/`, in the same schema, through the same rules. It
+keeps only gameweeks FPL has marked `data_checked` (finished, with points and bonus
+confirmed), and takes the season from GW1's deadline.
+
+`load_player_gameweeks(live_raw_dir=RAW_DIR)` takes the live season from that snapshot
+instead of vaastav, whose pinned copy stops earlier. Every other season still comes from
+vaastav. `backtest` loads its tables this way.
+
 ### Per-fixture table: `fixtures.load_player_fixtures()`
 
 **One row per player per played fixture.** Keyed on (`season`, `code`, `fixture_id`).
