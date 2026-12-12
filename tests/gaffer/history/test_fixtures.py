@@ -147,7 +147,7 @@ def test_a_player_missing_from_players_raw_raises(tmp_path: Path) -> None:
     write_season(tmp_path, "2024-25", match(1, 1, home=(1, 10), away=(2, 20)))
     write_csv(tmp_path / "2024-25" / "players_raw.csv", [{"id": 10, "code": 1, "element_type": 3, "web_name": "A"}])
 
-    with pytest.raises(ValueError, match=r"2024-25: players missing from players_raw.csv: \[20\]"):
+    with pytest.raises(ValueError, match=r"2024-25: no player record for elements \[20\]"):
         _load(tmp_path, "2024-25")
 
 
