@@ -16,17 +16,19 @@ and fetching into it from a different commit is refused. Files already on disk a
 
 ## The tables
 
-Both tables are built in memory from those files by `fpl.py`; nothing is cached on disk.
+Both tables are built in memory from those files, by `fixtures.py` and `gameweeks.py`;
+nothing is cached on disk.
 Loading every season takes well under a second.
 
 ```python
-from gaffer.history import fpl
+from gaffer.history.fixtures import load_player_fixtures
+from gaffer.history.gameweeks import load_player_gameweeks
 
-fixtures = fpl.load_player_fixtures()                            # every season
-gameweeks = fpl.load_player_gameweeks(seasons=("2024-25",))      # or just some
+player_fixtures = load_player_fixtures()  # every season
+player_gameweeks = load_player_gameweeks(seasons=("2024-25",))  # or just some
 ```
 
-### Per-fixture table: `load_player_fixtures()`
+### Per-fixture table: `fixtures.load_player_fixtures()`
 
 **One row per player per played fixture.** Keyed on (`season`, `code`, `fixture_id`).
 A player in a double gameweek has two rows for that gameweek; a player in a blank
@@ -57,7 +59,7 @@ What the columns hold:
   - `tackles`, `recoveries` and `clearances_blocks_interceptions` exist for 2016-17 to
     2018-19 and from 2025-26.
 
-### Per-gameweek table: `load_player_gameweeks()`
+### Per-gameweek table: `gameweeks.load_player_gameweeks()`
 
 **One row per player per gameweek**, from the player's first fixture of the season to
 the season's last gameweek. Keyed on (`season`, `code`, `gameweek`). This is the table
