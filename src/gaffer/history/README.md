@@ -16,8 +16,8 @@ and fetching into it from a different commit is refused. Files already on disk a
 
 ## The tables
 
-Both tables are built in memory from those files, by `fixtures.py` and `gameweeks.py`;
-nothing is cached on disk.
+The tables are built in memory from those files, by `fixtures.py`, `gameweeks.py` and
+`schedule.py`; nothing is cached on disk.
 Loading every season takes well under a second.
 
 ```python
@@ -113,6 +113,35 @@ when its window runs past the season's last gameweek in the data: GW38 for finis
 seasons, the latest played gameweek for the live season. Null means "not enough data
 yet", never a partial sum.
 
+### Schedule: `schedule.load_played_schedule()` and `schedule.load_live_schedule()`
+
+**One row per player per fixture**, keyed on (`season`, `code`, `fixture_id`), with only
+when and against whom: `gameweek`, `kickoff_time`, `opponent_id`, `opponent_name` and
+`is_home`. It's what predictors' fixture counts come from, and where opponent features
+will come from.
+
+- **Played** (`load_played_schedule`, same arguments as `load_player_gameweeks`): the
+  fixtures as they were finally played, taken from the per-fixture table. Backtests use it.
+- **Live** (`load_live_schedule`): the fixtures in gameweeks FPL hasn't finished checking,
+  as `fetch-data`'s snapshot schedules them, for every player at their *current* team
+  (assistant managers left out). A postponed fixture with no gameweek yet is left out.
+  Forward predictions use it.
+
+Salah's 2024-25, played, around Liverpool's GW15 blank (the Everton game was postponed):
+
+| season  | gameweek | fixture_id | kickoff_time         | code   | opponent_id | opponent_name | is_home |
+|---------|----------|------------|----------------------|--------|-------------|---------------|---------|
+| 2024-25 | 13       | 125        | 2024-12-01 16:00 UTC | 118748 | 13          | Man City      | true    |
+| 2024-25 | 14       | 139        | 2024-12-04 19:30 UTC | 118748 | 15          | Newcastle     | false   |
+| 2024-25 | 16       | 155        | 2024-12-14 15:00 UTC | 118748 | 9           | Fulham        | true    |
+| 2024-25 | 17       | 169        | 2024-12-22 16:30 UTC | 118748 | 18          | Spurs         | false   |
+
+**Fixture counts:** `schedule.count_upcoming_fixtures(schedule, players)` gives
+`fixtures_next_n` for each (`season`, `gameweek` t, `code`): the player's fixtures in
+gameweeks t to t + n − 1. A blank counts 0 and a double 2. So Salah's GW14 counts are 1, 2
+and 4. A count is null when its window runs past the season's last scheduled gameweek,
+like the targets.
+
 ## Season quirks
 
 - **Player identity:** `code` is the same player in every season. `element` is a
@@ -132,3 +161,8 @@ yet", never a partial sum.
   there. At the time, a rearranged fixture or a double may not yet have been known, so
   anything that looks ahead at future fixtures sees a slightly tidier schedule than a
   manager did at the deadline.
+- **Players' fixtures follow the club they actually played for.** In the played schedule,
+  a backtest at GW18 already follows a January transfer, which a manager couldn't have
+  known. Like the point above, it's about where a player played, never what they did there.
+  The live schedule uses each player's current team. Rows affected by a transfer may need
+  leaving out of test-set evaluation later.

@@ -14,7 +14,7 @@ _LATIN_1_SEASONS = frozenset({"2016-17", "2017-18", "2018-19"})
 _POSITIONS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 # 2024-25's Assistant Manager chip added managers as element_type 5. They aren't players,
 # and there's no sign that the chip is ever coming back. Drop them.
-_ASSISTANT_MANAGER = 5
+ASSISTANT_MANAGER = 5
 # FPL numbered 2019-20's post-lockdown gameweeks 39 to 47 in place of 30 to 38.
 _INTERRUPTED_SEASON = "2019-20"
 _LAST_GAMEWEEK = 38
@@ -264,7 +264,7 @@ def _teams_by_side(played: pl.DataFrame, season: str) -> pl.DataFrame:
 
 def _positions(players: pl.DataFrame, season: str) -> pl.DataFrame:
     """Each player's code, name and position. Assistant managers get a null position."""
-    unknown = players.filter(~pl.col("element_type").is_in([*_POSITIONS, _ASSISTANT_MANAGER]))
+    unknown = players.filter(~pl.col("element_type").is_in([*_POSITIONS, ASSISTANT_MANAGER]))
     if not unknown.is_empty():
         player = unknown.row(0, named=True)
         raise ValueError(f"{season}: unknown element_type {player['element_type']} for player {player['id']}")
