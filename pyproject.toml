@@ -44,3 +44,4 @@ exclude = [
 # marimo notebooks display a cell's value via a bare trailing expression, and have
 # nothing to export in their return statement when nothing downstream depends on them.
 "src/gaffer/dashboard.py" = ["B018", "PLR1711"]
+"notebooks/**/*.py" = ["B018", "PLR1711"]
