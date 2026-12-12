@@ -23,6 +23,7 @@ dev = [
 
 [project.scripts]
 fetch-data = "gaffer.fetch_data:main"
+snapshot = "gaffer.snapshots:main"
 fetch-history = "gaffer.history.vaastav:main"
 backtest = "gaffer.evaluation.backtest:main"
 check-drift = "gaffer.history.drift:main"

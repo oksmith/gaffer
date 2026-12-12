@@ -9,8 +9,8 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel
 
-from gaffer import fpl_client, storage
-from gaffer.config import RAW_DIR, REQUEST_DELAY
+from gaffer import fpl_client, snapshots, storage
+from gaffer.config import RAW_DIR, REQUEST_DELAY, SNAPSHOTS_DIR
 from gaffer.fpl_client import JSONArray, JSONObject
 
 logger = logging.getLogger(__name__)
@@ -49,16 +49,19 @@ class FetchReport(BaseModel, frozen=True, extra="forbid"):
 def fetch_live_fpl_data(
     client: httpx.Client,
     raw_dir: Path = RAW_DIR,
+    snapshots_dir: Path = SNAPSHOTS_DIR,
     delay: float = REQUEST_DELAY,
     *,
     sleep: Callable[[float], None] = time.sleep,
 ) -> FetchReport:
     bootstrap_static = fpl_client.bootstrap_static(client, sleep=sleep)
     storage.save_raw("bootstrap", bootstrap_static, raw_dir)  # snapshot FIRST
-    bootstrap_static_validated = BootstrapStaticData.model_validate(bootstrap_static)
-
     fixtures = fpl_client.fixtures(client, sleep=sleep)
     storage.save_raw("fixtures", fixtures, raw_dir)
+    # Archived before validation, so a format FPL changed is still on record.
+    snapshots.archive_snapshot(bootstrap_static, fixtures, fetched_at=datetime.now(UTC), snapshots_dir=snapshots_dir)
+
+    bootstrap_static_validated = BootstrapStaticData.model_validate(bootstrap_static)
 
     element_ids = [e.id for e in bootstrap_static_validated.elements]
     summaries, failed = _fetch_summaries(client, element_ids, delay, sleep=sleep)

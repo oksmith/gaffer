@@ -15,6 +15,19 @@ Fetch live data from the FPL API (writes JSON snapshots to `data/raw/`):
 uv run fetch-data
 ```
 
+Each run also archives the bootstrap and fixtures, gzipped, to
+`data/snapshots/{fetched_at}/`, because `data/raw/` is overwritten every time and a
+snapshot from before a deadline is the only record of what was known then (injury news,
+chance of playing, prices, the schedule). To archive just those two (2 requests, about a
+second), e.g. right before a deadline:
+
+```bash
+uv run snapshot
+```
+
+Snapshots are never overwritten. `data/` isn't backed up anywhere, so the archive exists only
+on this disk.
+
 Start the dashboard (run `fetch-data` first, or there's nothing in `data/raw/` to load):
 
 ```bash
