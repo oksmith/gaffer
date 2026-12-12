@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Callable, Mapping, Sequence
 
 import httpx
 
-from gaffer.config import BACKOFF_BASE, BACKOFF_CAP, BASE_URL, MAX_RETRIES, REQUEST_TIMEOUT, RETRY_AFTER_CAP, USER_AGENT
-
-logger = logging.getLogger(__name__)
+from gaffer.config import BASE_URL, REQUEST_TIMEOUT, USER_AGENT
+from gaffer.retry import get_with_retries
 
 # We keep these types generic on purpose, as we do stricter validation later on (when transforming
 # the raw data into DataFrames. This layer is simply for getting things from the FPL API and storing.
@@ -25,11 +23,7 @@ type JSON = Mapping[str, object] | Mapping[int, object] | Sequence[object] | str
 # This type represents what json.loads can actually produce.
 type ParsedJSON = dict[str, object] | list[object] | str | int | float | bool | None
 
-# Retry policy (applied by `_get`, and so by every function below):
-# - connection-level failures    -> exponential backoff, retried
-# - HTTP 429 (rate limited)      -> honour Retry-After, retried
-# - HTTP 5xx (transient server)  -> exponential backoff, retried
-# - HTTP 4xx (client error)      -> raise an error
+# Every function below goes through `_get`, so they all share the same retry policy.
 
 
 def create_client() -> httpx.Client:
@@ -42,24 +36,6 @@ def create_client() -> httpx.Client:
     )
 
 
-def _backoff(attempt: int) -> float:
-    """Exponential backoff in seconds for the given attempt."""
-    return min(BACKOFF_BASE * 2 ** (attempt - 1), BACKOFF_CAP)
-
-
-def _retry_after(response: httpx.Response, attempt: int) -> float:
-    """Seconds to wait after getting rate limited."""
-    raw = response.headers.get("Retry-After")
-    if raw is not None:
-        try:
-            return min(float(raw), RETRY_AFTER_CAP)
-        except ValueError:
-            # Apparently Retry-After can also be an HTTP date... in this case let's
-            # fall back to _backoff(...)
-            pass
-    return _backoff(attempt)
-
-
 def _get(
     client: httpx.Client,
     path: str,
@@ -68,31 +44,7 @@ def _get(
     sleep: Callable[[float], None] = time.sleep,
 ) -> object:
     """Do a GET request on `path` and return JSON. Transient failures are retried."""
-    logger.info(f"GET {path}")
-    for attempt in range(MAX_RETRIES + 1):
-        is_last = attempt == MAX_RETRIES
-        try:
-            response = client.get(path, params=params)
-            response.raise_for_status()
-
-        # Any error at the connection layer e.g. never got back valid HTTP response at all.
-        except httpx.TransportError as exc:
-            if is_last:
-                raise
-            wait = _backoff(attempt + 1)
-            logger.warning(f"GET {path} failed ({exc}); retrying in {wait:.1f}s")
-            sleep(wait)
-
-        # Got back HTTP response but it contains an HTTP status code indicating error
-        except httpx.HTTPStatusError as exc:
-            status = exc.response.status_code
-            if is_last or (status != 429 and status < 500):
-                raise
-            wait = _retry_after(exc.response, attempt + 1) if status == 429 else _backoff(attempt + 1)
-            logger.warning(f"GET {path} -> {status}; retrying in {wait:.1f}s")
-            sleep(wait)
-        else:
-            return response.json()
+    return get_with_retries(client, path, params, sleep=sleep).json()
 
 
 # TODO(oksmith, 2026-11-30): I don't really like the name "bootstrap_static". It refers to an FPL

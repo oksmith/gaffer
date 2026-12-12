@@ -1,6 +1,7 @@
 **/__pycache__/
 data/*
 AGENTS.md
+TICKETS*.md
 .claude/
 __marimo__/
 .env
