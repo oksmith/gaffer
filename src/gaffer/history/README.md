@@ -39,6 +39,18 @@ confirmed), and takes the season from GW1's deadline.
 instead of vaastav, whose pinned copy stops earlier. Every other season still comes from
 vaastav. `backtest` loads its tables this way.
 
+### Checking the two sources agree
+
+```bash
+uv run check-drift
+```
+
+This compares vaastav's copy of the live season with the snapshot, on the gameweeks both
+have. Every player-fixture must be in both, with the same minutes, goals, assists, bonus
+and points; Opta xG and xA may differ by up to 0.01. It lists every difference and exits
+with status 1 if there's any. A change where only bonus and points moved, by the same
+amount, is named a bonus revision (FPL correcting itself) and doesn't fail the check.
+
 ### Per-fixture table: `fixtures.load_player_fixtures()`
 
 **One row per player per played fixture.** Keyed on (`season`, `code`, `fixture_id`).
