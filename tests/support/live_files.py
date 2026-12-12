@@ -1,5 +1,6 @@
 """Writes small `fetch-data`-shaped snapshots (bootstrap, element summaries and fixtures) for the history tests."""
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from gaffer import storage
@@ -88,8 +89,13 @@ def write_snapshot(
     element_types: dict[int, int] | None = None,
     element_teams: dict[int, int] | None = None,
     fixtures: list[dict] | None = None,
+    fetched_at: str = "2026-12-01T12:00:00Z",
 ) -> None:
-    """A bootstrap, element summaries and fixtures like `fetch-data` saves, for `gameweeks`."""
+    """A bootstrap, element summaries, fixtures and fetch report like `fetch-data` saves, for `gameweeks`.
+
+    Gameweek deadlines are a week apart from `first_deadline`.
+    """
+    first = datetime.fromisoformat(first_deadline)
     elements = sorted({row["element"] for row in history} | set(element_types or {}) | set(element_teams or {}))
     types = element_types or {}
     teams = _ELEMENT_TEAMS | (element_teams or {})
@@ -108,7 +114,7 @@ def write_snapshot(
         "events": [
             {
                 "id": gameweek,
-                "deadline_time": first_deadline if gameweek == 1 else "2026-09-01T17:30:00Z",
+                "deadline_time": (first + timedelta(weeks=gameweek - 1)).isoformat().replace("+00:00", "Z"),
                 "data_checked": gameweek in checked_gameweeks,
             }
             for gameweek in gameweeks
@@ -118,3 +124,4 @@ def write_snapshot(
     storage.save_raw("bootstrap", bootstrap, raw_dir)
     storage.save_raw("element_summaries", summaries, raw_dir)
     storage.save_raw("fixtures", fixtures or [], raw_dir)
+    storage.save_raw("fetch_report", {"fetched_at": fetched_at, "n_ok": len(elements), "failed_ids": []}, raw_dir)

@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 type Predictor = Callable[[pl.DataFrame, pl.DataFrame], pl.DataFrame]
 
 # The predictors `backtest --predictor` can run, by the name their predictions are saved under.
-_PREDICTORS: dict[str, Predictor] = {"rolling-points": rolling_points.predict}
+PREDICTORS: dict[str, Predictor] = {"rolling-points": rolling_points.predict}
 
 # The fixture counts come from the schedule as it was finally played. At the deadline a manager
 # might not yet have known about a postponement or a rearranged double, so this is a small, known
@@ -39,7 +39,7 @@ _PREDICTOR_OUTPUT_DTYPES = pl.Schema(
         "prediction": pl.Float64(),
     }
 )
-_PREDICTIONS_DTYPES = pl.Schema(
+PREDICTIONS_DTYPES = pl.Schema(
     {
         "season": pl.String(),
         "gameweek": pl.Int64(),
@@ -50,7 +50,7 @@ _PREDICTIONS_DTYPES = pl.Schema(
         "predictor": pl.String(),
     }
 )
-PREDICTIONS_SCHEMA = list(_PREDICTIONS_DTYPES)
+PREDICTIONS_SCHEMA = list(PREDICTIONS_DTYPES)
 
 
 def run_backtest(
@@ -74,10 +74,10 @@ def run_backtest(
         earlier_seasons = pl.col("season") < season if include_earlier_seasons else pl.lit(False)
         history = gameweeks.filter(earlier_seasons | ((pl.col("season") == season) & (pl.col("gameweek") < gameweek)))
         players = upcoming.filter(pl.col("season") == season, pl.col("gameweek") == gameweek)
-        output = _checked(predictor(history, players), players, where=f"{season} GW{gameweek}")
+        output = check_predictions(predictor(history, players), players, where=f"{season} GW{gameweek}")
         predicted.append(output.with_columns(pl.lit(season).alias("season"), pl.lit(gameweek).alias("gameweek")))
     if not predicted:
-        return pl.DataFrame(schema=_PREDICTIONS_DTYPES)
+        return pl.DataFrame(schema=PREDICTIONS_DTYPES)
 
     actuals = gameweeks.unpivot(
         index=["season", "gameweek", "code"],
@@ -90,11 +90,11 @@ def run_backtest(
         .join(actuals, on=["season", "gameweek", "code", "horizon"], how="left")
         .with_columns(pl.lit(name).alias("predictor"))
         .select(PREDICTIONS_SCHEMA)
-        .cast(_PREDICTIONS_DTYPES)
+        .cast(PREDICTIONS_DTYPES)
     )
 
 
-def _checked(output: pl.DataFrame, players: pl.DataFrame, *, where: str) -> pl.DataFrame:
+def check_predictions(output: pl.DataFrame, players: pl.DataFrame, *, where: str) -> pl.DataFrame:
     """The predictor's output, if it has exactly one prediction for each player and horizon."""
     if output.columns != list(_PREDICTOR_OUTPUT_DTYPES):
         raise ValueError(
@@ -119,7 +119,7 @@ def _checked(output: pl.DataFrame, players: pl.DataFrame, *, where: str) -> pl.D
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Backtest a predictor over every season and save its predictions.")
-    parser.add_argument("--predictor", required=True, choices=sorted(_PREDICTORS))
+    parser.add_argument("--predictor", required=True, choices=sorted(PREDICTORS))
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -128,7 +128,7 @@ def main() -> None:
     # where data has been checked and bonus points confirmed.
     gameweeks = load_player_gameweeks(live_raw_dir=RAW_DIR)
     schedule = load_played_schedule(live_raw_dir=RAW_DIR)
-    predictions = run_backtest(gameweeks, _PREDICTORS[args.predictor], schedule=schedule, name=args.predictor)
+    predictions = run_backtest(gameweeks, PREDICTORS[args.predictor], schedule=schedule, name=args.predictor)
 
     parquet = io.BytesIO()
     predictions.write_parquet(parquet)

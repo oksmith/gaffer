@@ -54,3 +54,11 @@ run `fetch-data` first:
 ```bash
 uv run backtest --predictor rolling-points
 ```
+
+Predict the next gameweek from the latest snapshot (writes
+`data/predictions/upcoming/{predictor}/{fetched_at}.parquet`, and never overwrites a run, so
+take a fresh snapshot with `fetch-data` before predicting again):
+
+```bash
+uv run predict --predictor rolling-points
+```
