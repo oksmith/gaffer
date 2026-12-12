@@ -8,8 +8,14 @@ import polars as pl
 from pydantic import BaseModel, Field, TypeAdapter
 
 from gaffer import storage
-from gaffer.config import RAW_DIR
-from gaffer.history.fixtures import GAMEWEEK_ROWS_SCHEMA, PLAYERS_SCHEMA, TEAM_NAMES_SCHEMA, build_season_fixtures
+from gaffer.config import FPL_HISTORY_DIR, RAW_DIR
+from gaffer.history.fixtures import (
+    GAMEWEEK_ROWS_SCHEMA,
+    PLAYERS_SCHEMA,
+    TEAM_NAMES_SCHEMA,
+    build_season_fixtures,
+    load_player_fixtures,
+)
 from gaffer.history.vaastav import SEASONS
 
 logger = logging.getLogger(__name__)
@@ -22,6 +28,8 @@ class LivePlayer(BaseModel, frozen=True, extra="ignore"):
     code: int
     element_type: int
     web_name: str
+    # The player's current team.
+    team: int
 
 
 class LiveTeam(BaseModel, frozen=True, extra="ignore"):
@@ -97,6 +105,17 @@ class LiveFixtureStats(BaseModel, frozen=True, extra="ignore"):
     clearances_blocks_interceptions: int
 
 
+class LiveFixture(BaseModel, frozen=True, extra="ignore"):
+    """The fields we read off each entry of fixtures.json."""
+
+    id: int
+    # None for a postponed fixture that hasn't been given a new gameweek yet.
+    event: int | None
+    team_h: int
+    team_a: int
+    kickoff_time: datetime | None
+
+
 class LiveElementSummary(BaseModel, frozen=True, extra="ignore"):
     """The element-summary fields we read."""
 
@@ -122,13 +141,39 @@ def load_live_player_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
         gameweeks = sorted(set(unchecked.get_column("gw")))
         logger.info(f"dropped {unchecked.height} rows from gameweeks FPL hasn't finished checking: {gameweeks}")
 
-    players = pl.DataFrame([player.model_dump() for player in bootstrap.elements], schema=PLAYERS_SCHEMA)
+    players = pl.DataFrame(
+        [player.model_dump(include=set(PLAYERS_SCHEMA)) for player in bootstrap.elements], schema=PLAYERS_SCHEMA
+    )
     team_names = pl.DataFrame(
         [(team.id, team.name) for team in bootstrap.teams], schema=TEAM_NAMES_SCHEMA, orient="row"
     )
     return build_season_fixtures(
         season, gameweeks=rows.filter(pl.col("gw").is_in(checked)), players=players, team_names=team_names
     )
+
+
+def load_combined_player_fixtures(
+    history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS, *, live_raw_dir: Path | None = None
+) -> pl.DataFrame:
+    """The per-fixture table for `seasons`.
+
+    Seasons come from vaastav, except that with `live_raw_dir` (`fetch-data`'s snapshot) the live
+    season comes from the snapshot instead, which is fresher than vaastav's pinned copy.
+    """
+    if not seasons:
+        raise ValueError("no seasons given")
+
+    if live_raw_dir is None:
+        return load_player_fixtures(history_dir, seasons)
+
+    live_season = load_live_season(live_raw_dir)
+    vaastav_seasons = tuple(season for season in seasons if season != live_season)
+    tables = [load_player_fixtures(history_dir, vaastav_seasons)] if vaastav_seasons else []
+    if live_season in seasons:
+        tables.append(load_live_player_fixtures(live_raw_dir))
+
+    # Get combined fixtures from historic (vaastav) and current (live) season data
+    return pl.concat(tables)
 
 
 def load_live_season(raw_dir: Path = RAW_DIR) -> str:

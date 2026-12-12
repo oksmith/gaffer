@@ -16,6 +16,25 @@ This runs the predictor over every season and writes `data/predictions/{predicto
 vaastav, and the live season from `fetch-data`'s snapshot in `data/raw/`, so predictions
 run up to the latest gameweek FPL has finished checking.
 
+## Predicting the gameweeks to come
+
+```bash
+uv run fetch-data                               # a fresh snapshot
+uv run predict --predictor rolling-points
+```
+
+`predict` (`gaffer/predict.py`) runs the predictor once, for the first gameweek with a
+deadline after the snapshot was fetched. The history is every checked gameweek, and the
+fixture counts come from the live schedule (`schedule.load_live_schedule`): the fixtures
+as FPL schedules them now, for each player's current team. Every player in the schedule
+is predicted, with a count of 0 for a gameweek without a fixture.
+
+The output has the predictions table's columns, with `actual` null. Each run is saved to
+`data/predictions/upcoming/{predictor}/{fetched_at}.parquet`, named by the snapshot's
+fetch time, and never overwritten. Unlike a backtest, these predictions were made before
+the games were played, so once they are, the saved runs are a genuinely out-of-sample
+record of the predictor. It raises when no gameweek is left to predict.
+
 ## How the runner works
 
 `run_backtest` walks every (season, gameweek t) in order. At t the predictor is given:
@@ -24,6 +43,8 @@ run up to the latest gameweek FPL has finished checking.
   this season only, unless `include_earlier_seasons` is set.
 - `upcoming`: the players to predict, i.e. everyone with a row at t, with
   `fixtures_next_1/3/5`, their fixture counts over each horizon. Counts only, no results.
+  They're counted from the played schedule (`schedule.load_played_schedule`), passed in
+  as `run_backtest(..., schedule=...)`.
 
 So a predictor can't see anything from t onwards. A leakage test checks this guarantee.
 
@@ -50,6 +71,10 @@ So a predictor can't see anything from t onwards. A leakage test checks this gua
   At the deadline, a manager might not have known about a postponement or a rearranged
   double yet. That's a small leak about *when* games happened, never about what happened
   in them.
+- **Players' fixtures follow the club they played for.** A backtest at GW18 already
+  counts a January signing's fixtures for their new club. Like the point above, it's
+  about where they played, never what they did there. Rows affected by a transfer may
+  need leaving out of test-set evaluation later.
 - **Warm-up.** Without earlier seasons, early-season predictions rest on few gameweeks and
   are noisy. Evaluation can leave out the first gameweeks for every predictor alike.
 

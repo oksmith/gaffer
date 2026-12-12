@@ -4,6 +4,7 @@ import pytest
 
 from gaffer.evaluation import backtest
 from gaffer.history.gameweeks import TARGET_HORIZONS
+from support.schedules import schedule_from_counts
 
 _EARLIER = "2023-24"
 _LATER = "2024-25"
@@ -38,6 +39,9 @@ _TWO_SEASONS = _gameweeks(
 )
 
 
+_TWO_SEASONS_SCHEDULE = schedule_from_counts(_TWO_SEASONS)
+
+
 def _predict_fixture_counts(_history: pl.DataFrame, upcoming: pl.DataFrame) -> pl.DataFrame:
     """Predicts each horizon's fixture count."""
     return upcoming.unpivot(index="code", on=cs.starts_with("fixtures_next_"), value_name="prediction").select(
@@ -61,7 +65,13 @@ def _recording(seen: list[tuple[pl.DataFrame, pl.DataFrame]]) -> backtest.Predic
 
 
 def _run(predictor: backtest.Predictor, *, include_earlier_seasons: bool = False) -> pl.DataFrame:
-    return backtest.run_backtest(_TWO_SEASONS, predictor, name="test", include_earlier_seasons=include_earlier_seasons)
+    return backtest.run_backtest(
+        _TWO_SEASONS,
+        predictor,
+        schedule=_TWO_SEASONS_SCHEDULE,
+        name="test",
+        include_earlier_seasons=include_earlier_seasons,
+    )
 
 
 def test_every_player_at_every_gameweek_gets_each_horizon() -> None:
@@ -133,6 +143,19 @@ def test_upcoming_counts_doubles_blanks_and_runs_out_at_the_seasons_end() -> Non
     ]
 
 
+def test_upcoming_counts_come_from_the_schedule() -> None:
+    # The schedule gives player 1 a double in the later season's GW2, which the per-gameweek rows don't have.
+    schedule = pl.concat(
+        [_TWO_SEASONS_SCHEDULE, pl.DataFrame([(_LATER, 2, 1)], schema=_TWO_SEASONS_SCHEDULE.schema, orient="row")]
+    )
+    seen: list[tuple[pl.DataFrame, pl.DataFrame]] = []
+
+    backtest.run_backtest(_TWO_SEASONS, _recording(seen), schedule=schedule, name="test")
+
+    _, later_gameweek_two = seen[5]
+    assert later_gameweek_two.sort("code").select("code", "fixtures_next_1").rows() == [(1, 2), (2, 1)]
+
+
 def test_the_actual_is_the_matching_target() -> None:
     predictions = _run(_predict_fixture_counts)
 
@@ -143,13 +166,15 @@ def test_the_actual_is_the_matching_target() -> None:
 def test_the_actual_is_null_past_the_seasons_end() -> None:
     gameweeks = _TWO_SEASONS.with_columns(pl.lit(None, pl.Int64).alias("points_next_5"))
 
-    predictions = backtest.run_backtest(gameweeks, _predict_fixture_counts, name="test")
+    predictions = backtest.run_backtest(gameweeks, _predict_fixture_counts, schedule=_TWO_SEASONS_SCHEDULE, name="test")
 
     assert predictions.filter(pl.col("horizon") == 5).get_column("actual").null_count() == _TWO_SEASONS.height
 
 
 def test_no_gameweeks_gives_an_empty_table_with_the_schema() -> None:
-    predictions = backtest.run_backtest(_TWO_SEASONS.clear(), _predict_fixture_counts, name="test")
+    predictions = backtest.run_backtest(
+        _TWO_SEASONS.clear(), _predict_fixture_counts, schedule=_TWO_SEASONS_SCHEDULE.clear(), name="test"
+    )
 
     assert predictions.is_empty()
     assert predictions.columns == backtest.PREDICTIONS_SCHEMA
@@ -217,7 +242,11 @@ def test_nothing_from_a_gameweek_onwards_reaches_its_predictions(
 
     def predictions(gameweeks: pl.DataFrame) -> pl.DataFrame:
         table = backtest.run_backtest(
-            gameweeks, _predict_from_everything, name="test", include_earlier_seasons=include_earlier_seasons
+            gameweeks,
+            _predict_from_everything,
+            schedule=_TWO_SEASONS_SCHEDULE,
+            name="test",
+            include_earlier_seasons=include_earlier_seasons,
         )
         return table.filter(at_gameweek).select("code", "horizon", "prediction").sort("code", "horizon")
 

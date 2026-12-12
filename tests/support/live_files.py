@@ -1,10 +1,13 @@
-"""Writes small `fetch-data`-shaped snapshots (bootstrap and element summaries) for the history tests."""
+"""Writes small `fetch-data`-shaped snapshots (bootstrap, element summaries and fixtures) for the history tests."""
 
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from gaffer import storage
 
 TEAMS = [{"id": 1, "name": "Arsenal"}, {"id": 2, "name": "Burnley"}]
+# The teams `arsenal_v_burnley`'s players are at; any other player is at Arsenal unless given one.
+_ELEMENT_TEAMS = {10: 1, 20: 2}
 
 
 def history_row(element: int, *, fixture: int, gameweek: int, opponent: int, home: bool, **stats: object) -> dict:
@@ -65,31 +68,60 @@ def arsenal_v_burnley(fixture: int, gameweek: int, **stats: object) -> list[dict
     ]
 
 
+def fixture(fixture_id: int, gameweek: int | None, *, home: int, away: int) -> dict:
+    """One entry of fixtures.json; `gameweek` is None for a postponed fixture not yet rearranged."""
+    return {
+        "id": fixture_id,
+        "event": gameweek,
+        "team_h": home,
+        "team_a": away,
+        "kickoff_time": None if gameweek is None else "2026-09-20T14:00:00Z",
+    }
+
+
 def write_snapshot(
     raw_dir: Path,
     history: list[dict],
     *,
     checked_gameweeks: tuple[int, ...] = (1, 2, 3),
+    gameweeks: tuple[int, ...] = (1, 2, 3),
     first_deadline: str = "2026-08-21T17:30:00Z",
     element_types: dict[int, int] | None = None,
+    element_teams: dict[int, int] | None = None,
+    fixtures: list[dict] | None = None,
+    fetched_at: str = "2026-12-01T12:00:00Z",
 ) -> None:
-    """A bootstrap and element summaries like `fetch-data` saves, for gameweeks 1 to 3."""
-    elements = sorted({row["element"] for row in history} | set(element_types or {}))
+    """A bootstrap, element summaries, fixtures and fetch report like `fetch-data` saves, for `gameweeks`.
+
+    Gameweek deadlines are a week apart from `first_deadline`.
+    """
+    first = datetime.fromisoformat(first_deadline)
+    elements = sorted({row["element"] for row in history} | set(element_types or {}) | set(element_teams or {}))
     types = element_types or {}
+    teams = _ELEMENT_TEAMS | (element_teams or {})
     bootstrap = {
         "elements": [
-            {"id": e, "code": 1000 + e, "element_type": types.get(e, 3), "web_name": f"Web {e}"} for e in elements
+            {
+                "id": e,
+                "code": 1000 + e,
+                "element_type": types.get(e, 3),
+                "web_name": f"Web {e}",
+                "team": teams.get(e, 1),
+            }
+            for e in elements
         ],
         "teams": TEAMS,
         "events": [
             {
                 "id": gameweek,
-                "deadline_time": first_deadline if gameweek == 1 else "2026-09-01T17:30:00Z",
+                "deadline_time": (first + timedelta(weeks=gameweek - 1)).isoformat().replace("+00:00", "Z"),
                 "data_checked": gameweek in checked_gameweeks,
             }
-            for gameweek in (1, 2, 3)
+            for gameweek in gameweeks
         ],
     }
     summaries = {e: {"history": [row for row in history if row["element"] == e]} for e in elements}
     storage.save_raw("bootstrap", bootstrap, raw_dir)
     storage.save_raw("element_summaries", summaries, raw_dir)
+    storage.save_raw("fixtures", fixtures or [], raw_dir)
+    storage.save_raw("fetch_report", {"fetched_at": fetched_at, "n_ok": len(elements), "failed_ids": []}, raw_dir)
