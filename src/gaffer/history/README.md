@@ -170,7 +170,11 @@ corrects a spelling, and that isn't drift in the data we model on.
 - **2019-20:** FPL numbered the post-lockdown gameweeks 39–47. They're renumbered 30–38,
   and `interrupted_season` is true for the whole season. The 59 rows for fixtures
   postponed from GW29 at lockdown, which were never played in GW29, are dropped.
-- **2022-23:** GW7 was called off, so it's a blank for every player.
+- **2022-23:** GW7 was called off, so it's a blank for every player. FPL began publishing
+  Opta's expected stats and `starts` at GW16, after the World Cup break; vaastav's file
+  has 0 for them before that. So `opta_xg`, `opta_xa`, `opta_xgi`, `opta_xgc` and `starts`
+  are null for GW1–15, and a blank before GW16 stays null instead of becoming 0. From
+  2023-24 they're complete; before 2022-23 they're null throughout.
 - **2024-25:** assistant managers (element_type 5, from that season's chip) are dropped.
 - **Dropped columns:** vaastav's `xP` is left out on purpose. It was recorded after each
   gameweek, so it would leak the result into training data.

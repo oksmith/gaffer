@@ -192,11 +192,31 @@ def test_opta_columns_are_null_before_fpl_published_them(tmp_path: Path) -> None
     assert table.select("opta_xg", "opta_xa", "opta_xgi", "opta_xgc", "starts").null_count().row(0) == (2, 2, 2, 2, 2)
 
 
+def test_opta_columns_are_null_in_2022_23_before_fpl_began_publishing_them_at_gw16(tmp_path: Path) -> None:
+    opta = {
+        "expected_goals": "0.31",
+        "expected_assists": "0.12",
+        "expected_goal_involvements": "0.43",
+        "expected_goals_conceded": "1.5",
+        "starts": 1,
+    }
+    zeros = {name: 0 if name == "starts" else "0.00000" for name in opta}
+    rows = match(1, 15, home=(1, 10), away=(2, 20), **zeros) + match(2, 16, home=(1, 10), away=(2, 20), **opta)
+    write_season(tmp_path, "2022-23", rows)
+
+    table = _load(tmp_path, "2022-23").filter(pl.col("element") == 10).sort("gameweek")
+
+    assert table.select("gameweek", "opta_xg", "opta_xa", "opta_xgi", "opta_xgc", "starts").rows() == [
+        (15, None, None, None, None, None),
+        (16, 0.31, 0.12, 0.43, 1.5, 1),
+    ]
+
+
 def test_opta_columns_are_renamed_from_fpls_expected_stats(tmp_path: Path) -> None:
     xg = {"expected_goals": "0.31", "expected_assists": "0.12", "expected_goal_involvements": "0.43"}
-    write_season(tmp_path, "2022-23", match(1, 1, home=(1, 10), away=(2, 20), **xg, expected_goals_conceded="1.5"))
+    write_season(tmp_path, "2023-24", match(1, 1, home=(1, 10), away=(2, 20), **xg, expected_goals_conceded="1.5"))
 
-    table = _load(tmp_path, "2022-23")
+    table = _load(tmp_path, "2023-24")
 
     assert table.select("opta_xg", "opta_xa", "opta_xgi", "opta_xgc").row(0) == (0.31, 0.12, 0.43, 1.5)
 

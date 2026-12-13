@@ -99,7 +99,7 @@ def load_player_gameweeks(
         .with_columns(
             *(pl.col(column).forward_fill().over(player_season) for column in _PLAYER_SEASON_COLUMNS),
             pl.col("team_id", "team_name").forward_fill().over(player_season),
-            *(_zero_on_blank_if_the_season_has_it(column) for column in _SUMMED_COLUMNS),
+            *(_zero_on_blank_once_published(column) for column in _SUMMED_COLUMNS),
         )
     )
     targets = [
@@ -123,11 +123,12 @@ def _sum_keeping_null(column: str) -> pl.Expr:
     return pl.when(pl.col(column).is_null().all()).then(None).otherwise(pl.col(column).sum()).alias(column)
 
 
-def _zero_on_blank_if_the_season_has_it(column: str) -> pl.Expr:
-    season_has_it = pl.col(column).is_not_null().any().over("season")
+def _zero_on_blank_once_published(column: str) -> pl.Expr:
+    """A stat as summed, or 0 on a blank from the season's first gameweek that has the stat; null before that."""
+    first_published = pl.col("gameweek").filter(pl.col(column).is_not_null()).min().over("season")
     return (
         pl.when(pl.col("fixture_count") == 0)
-        .then(pl.when(season_has_it).then(0))
+        .then(pl.when(pl.col("gameweek") >= first_published).then(0))
         .otherwise(pl.col(column))
         .alias(column)
     )
