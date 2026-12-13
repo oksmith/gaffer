@@ -102,6 +102,20 @@ def test_a_stat_the_season_lacks_stays_null(tmp_path: Path) -> None:
     assert burnley.get_column("opta_xg").to_list() == [None, None, None]
 
 
+def test_a_blank_before_a_stat_was_published_stays_null(tmp_path: Path) -> None:
+    rows = (
+        match(1, 14, home=(1, 10), away=(2, 20), expected_goals="0.00000")
+        + match(2, 15, home=(1, 10), away=(3, 30), expected_goals="0.00000")
+        + match(3, 16, home=(1, 10), away=(3, 30), expected_goals="0.4")
+        + match(4, 17, home=(2, 20), away=(1, 10), expected_goals="0.4")
+    )
+    write_season(tmp_path, "2022-23", rows)
+
+    burnley = _player(_load_gameweeks(tmp_path, "2022-23"), 20)
+
+    assert burnley.select("gameweek", "opta_xg").rows() == [(14, None), (15, None), (16, 0.0), (17, 0.4)]
+
+
 def test_the_team_follows_a_player_who_changes_club(tmp_path: Path) -> None:
     rows = (
         match(1, 1, home=(1, 10), away=(2, 20))

@@ -17,6 +17,17 @@ _INTERRUPTED_SEASON = "2019-20"
 _LAST_GAMEWEEK = 38
 _RESTART_GAMEWEEK_OFFSET = 9
 _PRICE_UNITS_PER_MILLION = 10
+# FPL began publishing Opta's expected stats and starts at 2022-23 GW16, after the World Cup break.
+# merged_gw.csv has 0 for them before that, which would read as real zeros, so they're made null.
+_OPTA_FIRST_SEASON = "2022-23"
+_OPTA_FIRST_GAMEWEEK = 16
+_OPTA_COLUMNS = [
+    "expected_goals",
+    "expected_assists",
+    "expected_goal_involvements",
+    "expected_goals_conceded",
+    "starts",
+]
 
 PLAYER_FIXTURES_SCHEMA = [
     "season",
@@ -237,7 +248,9 @@ def _with_season(fixtures: pl.DataFrame, season: str) -> pl.DataFrame:
     gameweek = pl.col("gw")
     if interrupted:
         gameweek = pl.when(gameweek > _LAST_GAMEWEEK).then(gameweek - _RESTART_GAMEWEEK_OFFSET).otherwise(gameweek)
+    unpublished = season == _OPTA_FIRST_SEASON and pl.col("gw") < _OPTA_FIRST_GAMEWEEK
     return fixtures.with_columns(
+        *(pl.when(unpublished).then(None).otherwise(pl.col(column)).alias(column) for column in _OPTA_COLUMNS),
         pl.lit(season).alias("season"),
         gameweek.alias("gameweek"),
         pl.lit(interrupted).alias("interrupted_season"),
