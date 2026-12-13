@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from gaffer import storage
+from support.vaastav_files import player_names
 
 TEAMS = [{"id": 1, "name": "Arsenal"}, {"id": 2, "name": "Burnley"}]
 # The teams `arsenal_v_burnley`'s players are at; any other player is at Arsenal unless given one.
@@ -88,15 +89,19 @@ def write_snapshot(
     first_deadline: str = "2026-08-21T17:30:00Z",
     element_types: dict[int, int] | None = None,
     element_teams: dict[int, int] | None = None,
+    names: dict[int, tuple[str, str, str]] | None = None,
     fixtures: list[dict] | None = None,
     fetched_at: str = "2026-12-01T12:00:00Z",
 ) -> None:
     """A bootstrap, element summaries, fixtures and fetch report like `fetch-data` saves, for `gameweeks`.
 
-    Gameweek deadlines are a week apart from `first_deadline`.
+    Gameweek deadlines are a week apart from `first_deadline`. `names` gives an element's
+    (first_name, second_name, web_name).
     """
     first = datetime.fromisoformat(first_deadline)
-    elements = sorted({row["element"] for row in history} | set(element_types or {}) | set(element_teams or {}))
+    elements = sorted(
+        {row["element"] for row in history} | set(element_types or {}) | set(element_teams or {}) | set(names or {})
+    )
     types = element_types or {}
     teams = _ELEMENT_TEAMS | (element_teams or {})
     bootstrap = {
@@ -105,7 +110,7 @@ def write_snapshot(
                 "id": e,
                 "code": 1000 + e,
                 "element_type": types.get(e, 3),
-                "web_name": f"Web {e}",
+                **player_names(e, names),
                 "team": teams.get(e, 1),
             }
             for e in elements

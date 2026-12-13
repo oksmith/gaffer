@@ -41,7 +41,10 @@ def test_asking_for_no_seasons_raises(tmp_path: Path) -> None:
 def test_a_season_with_no_gameweeks_yet_gives_no_rows(tmp_path: Path) -> None:
     header = ",".join(player_row(1, fixture=1, gameweek=1, opponent=2, home=True))
     storage.save_file(tmp_path / "2026-27" / "gws" / "merged_gw.csv", f"{header}\n".encode())
-    write_csv(tmp_path / "2026-27" / "players_raw.csv", [{"id": 1, "code": 1, "element_type": 1, "web_name": "A"}])
+    write_csv(
+        tmp_path / "2026-27" / "players_raw.csv",
+        [{"id": 1, "code": 1, "element_type": 1, "first_name": "F", "second_name": "S", "web_name": "A"}],
+    )
     write_csv(tmp_path / "2026-27" / "teams.csv", [{"id": 1, "name": "Arsenal"}])
 
     assert _load(tmp_path, "2026-27").is_empty()
@@ -145,7 +148,10 @@ def test_the_player_code_comes_from_players_raw(tmp_path: Path) -> None:
 
 def test_a_player_missing_from_players_raw_raises(tmp_path: Path) -> None:
     write_season(tmp_path, "2024-25", match(1, 1, home=(1, 10), away=(2, 20)))
-    write_csv(tmp_path / "2024-25" / "players_raw.csv", [{"id": 10, "code": 1, "element_type": 3, "web_name": "A"}])
+    write_csv(
+        tmp_path / "2024-25" / "players_raw.csv",
+        [{"id": 10, "code": 1, "element_type": 3, "first_name": "F", "second_name": "S", "web_name": "A"}],
+    )
 
     with pytest.raises(ValueError, match=r"2024-25: no player record for elements \[20\]"):
         _load(tmp_path, "2024-25")
@@ -215,7 +221,10 @@ def test_a_cell_of_the_wrong_type_raises_naming_the_file(tmp_path: Path) -> None
 
 def test_a_missing_column_raises_naming_the_file(tmp_path: Path) -> None:
     write_season(tmp_path, "2024-25", match(1, 1, home=(1, 10), away=(2, 20)))
-    write_csv(tmp_path / "2024-25" / "players_raw.csv", [{"id": 10, "element_type": 3, "web_name": "A"}])
+    write_csv(
+        tmp_path / "2024-25" / "players_raw.csv",
+        [{"id": 10, "element_type": 3, "first_name": "F", "second_name": "S", "web_name": "A"}],
+    )
 
     with pytest.raises(ValueError, match=r"2024-25/players_raw.csv: missing columns \['code'\]"):
         _load(tmp_path, "2024-25")

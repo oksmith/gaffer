@@ -16,8 +16,8 @@ and fetching into it from a different commit is refused. Files already on disk a
 
 ## The tables
 
-The tables are built in memory from those files, by `fixtures.py`, `gameweeks.py` and
-`schedule.py`; nothing is cached on disk.
+The tables are built in memory from those files, by `fixtures.py`, `gameweeks.py`,
+`schedule.py` and `players.py`; nothing is cached on disk.
 Loading every season takes well under a second.
 
 ```python
@@ -141,6 +141,25 @@ Salah's 2024-25, played, around Liverpool's GW15 blank (the Everton game was pos
 gameweeks t to t + n − 1. A blank counts 0 and a double 2. So Salah's GW14 counts are 1, 2
 and 4. A count is null when its window runs past the season's last scheduled gameweek,
 like the targets.
+
+### Players: `players.load_player_seasons()`
+
+**One row per player per season**, keyed on (`season`, `code`), with `element`,
+`first_name`, `second_name`, `web_name` and `position`. Every player FPL listed that season
+is in it, including those who never played; assistant managers are left out. Names are kept
+exactly as FPL gives them, accents and all. `web_name` sometimes drops the accents, so match
+on the full names. It's where Understat matching gets its names.
+
+`live.load_combined_player_seasons()` takes the same arguments as `load_player_gameweeks`,
+with the live season from the bootstrap. Names aren't part of `check-drift`: FPL sometimes
+corrects a spelling, and that isn't drift in the data we model on.
+
+| season  | code   | element | first_name | second_name          | web_name | position |
+|---------|--------|---------|------------|----------------------|----------|----------|
+| 2024-25 | 226597 | 3       | Gabriel    | dos Santos Magalhães | Gabriel  | DEF      |
+| 2024-25 | 184029 | 13      | Martin     | Ødegaard             | Ødegaard | MID      |
+| 2024-25 | 476344 | 38      | Jhon       | Durán                | Duran    | FWD      |
+| 2024-25 | 118748 | 328     | Mohamed    | Salah                | M.Salah  | MID      |
 
 ## Season quirks
 

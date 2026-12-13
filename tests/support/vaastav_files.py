@@ -57,6 +57,12 @@ def match(fixture: int, gameweek: int, *, home: tuple[int, int], away: tuple[int
     ]
 
 
+def player_names(element: int, names: dict[int, tuple[str, str, str]] | None) -> dict[str, str]:
+    """An element's first_name, second_name and web_name: from `names`, or made up from its id."""
+    first, second, web = (names or {}).get(element, (f"First {element}", f"Second {element}", f"Web {element}"))
+    return {"first_name": first, "second_name": second, "web_name": web}
+
+
 def write_csv(path: Path, rows: list[dict], *, encoding: str = "utf-8") -> None:
     columns = list(dict.fromkeys(column for row in rows for column in row))
     out = io.StringIO()
@@ -73,13 +79,18 @@ def write_season(
     gameweek_rows: list[dict],
     *,
     element_types: dict[int, int] | None = None,
+    names: dict[int, tuple[str, str, str]] | None = None,
     with_teams_file: bool = True,
     encoding: str = "utf-8",
 ) -> None:
-    elements = sorted({row["element"] for row in gameweek_rows})
+    """A season's files. players_raw.csv lists every element in `gameweek_rows`, `element_types` and `names`.
+
+    `names` gives an element's (first_name, second_name, web_name).
+    """
+    elements = sorted({row["element"] for row in gameweek_rows} | set(element_types or {}) | set(names or {}))
     types = element_types or {}
     players = [
-        {"id": e, "code": 1000 + e, "element_type": types.get(e, 3), "web_name": f"Web {e}", "team": 1}
+        {"id": e, "code": 1000 + e, "element_type": types.get(e, 3), **player_names(e, names), "team": 1}
         for e in elements
     ]
     season_dir = history_dir / season

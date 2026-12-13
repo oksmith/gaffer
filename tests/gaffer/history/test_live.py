@@ -1,10 +1,11 @@
 import logging
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from gaffer import storage
-from gaffer.history import fixtures, live
+from gaffer.history import fixtures, live, players
 from support.live_files import arsenal_v_burnley, history_row, write_snapshot
 from support.vaastav_files import match, write_season
 
@@ -107,3 +108,37 @@ def test_the_live_table_matches_what_vaastav_builds_from_the_same_rows(tmp_path:
 
     shared = ["season", "gameweek", "fixture_id", "code", "team_name", "opponent_name", "minutes", "total_points"]
     assert live_table.select(shared).equals(vaastav_table.select(shared))
+
+
+def test_live_players_come_from_the_bootstrap_in_the_same_schema_as_vaastavs(tmp_path: Path) -> None:
+    names = {10: ("David", "Raya Martín", "Raya")}
+    write_snapshot(tmp_path / "raw", arsenal_v_burnley(1, 1), element_types={10: 1, 30: 5}, names=names)
+    write_season(tmp_path / "history", "2026-27", match(1, 1, home=(1, 10), away=(2, 20)))
+
+    live_players = live.load_live_player_seasons(tmp_path / "raw").sort("element")
+
+    assert live_players.schema == players.load_player_seasons(tmp_path / "history", seasons=("2026-27",)).schema
+    assert live_players.rows() == [
+        ("2026-27", 1010, 10, "David", "Raya Martín", "Raya", "GK"),
+        ("2026-27", 1020, 20, "First 20", "Second 20", "Web 20", "MID"),
+    ]
+
+
+def test_combined_players_take_the_live_season_from_the_snapshot(tmp_path: Path) -> None:
+    write_snapshot(tmp_path / "raw", arsenal_v_burnley(1, 1), names={10: ("Live", "Name", "Live")})
+    for season in ("2025-26", "2026-27"):
+        write_season(tmp_path / "history", season, match(1, 1, home=(1, 10), away=(2, 20)))
+
+    table = live.load_combined_player_seasons(
+        tmp_path / "history", seasons=("2025-26", "2026-27"), live_raw_dir=tmp_path / "raw"
+    ).filter(pl.col("element") == 10)
+
+    assert table.select("season", "first_name").sort("season").rows() == [("2025-26", "First 10"), ("2026-27", "Live")]
+
+
+def test_combined_players_without_a_snapshot_come_from_vaastav(tmp_path: Path) -> None:
+    write_season(tmp_path, "2026-27", match(1, 1, home=(1, 10), away=(2, 20)))
+
+    table = live.load_combined_player_seasons(tmp_path, seasons=("2026-27",))
+
+    assert table.equals(players.load_player_seasons(tmp_path, seasons=("2026-27",)))
