@@ -62,6 +62,15 @@ class HistoryDownload(BaseModel, frozen=True, extra="forbid"):
     skipped: list[str]
 
 
+def check_seasons(seasons: tuple[str, ...]) -> None:
+    """Raise ValueError if `seasons` is empty or names a season not in SEASONS."""
+    if not seasons:
+        raise ValueError("no seasons given")
+    for season in seasons:
+        if season not in SEASONS:
+            raise ValueError(f"unknown season {season!r}; expected one of {', '.join(SEASONS)}")
+
+
 def create_client() -> httpx.Client:
     """Build the httpx.Client that downloads from vaastav's repository at the pinned commit."""
     return httpx.Client(

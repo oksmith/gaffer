@@ -1,6 +1,7 @@
 """Builds the live season's per-fixture table from `fetch-data`'s snapshot, in the same schema as vaastav's seasons."""
 
 import logging
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -11,11 +12,11 @@ from gaffer import storage
 from gaffer.config import FPL_HISTORY_DIR, RAW_DIR
 from gaffer.history.fixtures import (
     GAMEWEEK_ROWS_SCHEMA,
-    PLAYERS_SCHEMA,
     TEAM_NAMES_SCHEMA,
     build_season_fixtures,
     load_player_fixtures,
 )
+from gaffer.history.players import PLAYERS_SCHEMA, build_player_seasons, load_player_seasons
 from gaffer.history.vaastav import SEASONS
 
 logger = logging.getLogger(__name__)
@@ -27,6 +28,8 @@ class LivePlayer(BaseModel, frozen=True, extra="ignore"):
     id: int
     code: int
     element_type: int
+    first_name: str
+    second_name: str
     web_name: str
     # The player's current team.
     team: int
@@ -141,14 +144,14 @@ def load_live_player_fixtures(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
         gameweeks = sorted(set(unchecked.get_column("gw")))
         logger.info(f"dropped {unchecked.height} rows from gameweeks FPL hasn't finished checking: {gameweeks}")
 
-    players = pl.DataFrame(
-        [player.model_dump(include=set(PLAYERS_SCHEMA)) for player in bootstrap.elements], schema=PLAYERS_SCHEMA
-    )
     team_names = pl.DataFrame(
         [(team.id, team.name) for team in bootstrap.teams], schema=TEAM_NAMES_SCHEMA, orient="row"
     )
     return build_season_fixtures(
-        season, gameweeks=rows.filter(pl.col("gw").is_in(checked)), players=players, team_names=team_names
+        season,
+        gameweeks=rows.filter(pl.col("gw").is_in(checked)),
+        players=_players(bootstrap),
+        team_names=team_names,
     )
 
 
@@ -160,20 +163,7 @@ def load_combined_player_fixtures(
     Seasons come from vaastav, except that with `live_raw_dir` (`fetch-data`'s snapshot) the live
     season comes from the snapshot instead, which is fresher than vaastav's pinned copy.
     """
-    if not seasons:
-        raise ValueError("no seasons given")
-
-    if live_raw_dir is None:
-        return load_player_fixtures(history_dir, seasons)
-
-    live_season = load_live_season(live_raw_dir)
-    vaastav_seasons = tuple(season for season in seasons if season != live_season)
-    tables = [load_player_fixtures(history_dir, vaastav_seasons)] if vaastav_seasons else []
-    if live_season in seasons:
-        tables.append(load_live_player_fixtures(live_raw_dir))
-
-    # Get combined fixtures from historic (vaastav) and current (live) season data
-    return pl.concat(tables)
+    return _combine(load_player_fixtures, load_live_player_fixtures, history_dir, seasons, live_raw_dir)
 
 
 def load_live_season(raw_dir: Path = RAW_DIR) -> str:
@@ -188,3 +178,50 @@ def _season(gameweeks: list[LiveGameweek]) -> str:
     if season not in SEASONS:
         raise ValueError(f"unknown season {season!r}; expected one of {', '.join(SEASONS)}")
     return season
+
+
+def load_live_player_seasons(raw_dir: Path = RAW_DIR) -> pl.DataFrame:
+    """The live season's players table, from the bootstrap."""
+    bootstrap = LiveBootstrap.model_validate(storage.load_raw("bootstrap", raw_dir))
+    return build_player_seasons(_season(bootstrap.events), _players(bootstrap))
+
+
+def load_combined_player_seasons(
+    history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS, *, live_raw_dir: Path | None = None
+) -> pl.DataFrame:
+    """The players table for `seasons`, with the live season from `live_raw_dir` when it's given.
+
+    See `load_combined_player_fixtures`.
+    """
+    return _combine(load_player_seasons, load_live_player_seasons, history_dir, seasons, live_raw_dir)
+
+
+def _combine(
+    load_vaastav: Callable[[Path, tuple[str, ...]], pl.DataFrame],
+    load_live: Callable[[Path], pl.DataFrame],
+    history_dir: Path,
+    seasons: tuple[str, ...],
+    live_raw_dir: Path | None,
+) -> pl.DataFrame:
+    """One table for `seasons`: vaastav's seasons, plus the live season from `live_raw_dir` in place of vaastav's."""
+    if not seasons:
+        raise ValueError("no seasons given")
+
+    if live_raw_dir is None:
+        return load_vaastav(history_dir, seasons)
+
+    live_season = load_live_season(live_raw_dir)
+    vaastav_seasons = tuple(season for season in seasons if season != live_season)
+    tables = [load_vaastav(history_dir, vaastav_seasons)] if vaastav_seasons else []
+    if live_season in seasons:
+        tables.append(load_live(live_raw_dir))
+
+    # Get combined tables from historic (vaastav) and current (live) season data
+    return pl.concat(tables)
+
+
+def _players(bootstrap: LiveBootstrap) -> pl.DataFrame:
+    """The bootstrap's players, in PLAYERS_SCHEMA."""
+    return pl.DataFrame(
+        [player.model_dump(include=set(PLAYERS_SCHEMA)) for player in bootstrap.elements], schema=PLAYERS_SCHEMA
+    )

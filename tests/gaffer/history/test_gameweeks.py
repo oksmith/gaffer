@@ -168,7 +168,10 @@ def test_targets_end_at_each_seasons_own_last_gameweek(tmp_path: Path) -> None:
 def test_a_season_with_no_gameweeks_yet_gives_no_gameweek_rows(tmp_path: Path) -> None:
     header = ",".join(player_row(1, fixture=1, gameweek=1, opponent=2, home=True))
     storage.save_file(tmp_path / "2026-27" / "gws" / "merged_gw.csv", f"{header}\n".encode())
-    write_csv(tmp_path / "2026-27" / "players_raw.csv", [{"id": 1, "code": 1, "element_type": 1, "web_name": "A"}])
+    write_csv(
+        tmp_path / "2026-27" / "players_raw.csv",
+        [{"id": 1, "code": 1, "element_type": 1, "first_name": "F", "second_name": "S", "web_name": "A"}],
+    )
     write_csv(tmp_path / "2026-27" / "teams.csv", [{"id": 1, "name": "Arsenal"}])
 
     table = _load_gameweeks(tmp_path, "2026-27")

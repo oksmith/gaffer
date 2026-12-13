@@ -1,20 +1,17 @@
 """Loads vaastav's FPL history into one table of one row per player per fixture, for every season."""
 
-from collections.abc import Mapping
 from pathlib import Path
 
 import polars as pl
 
 from gaffer.config import FPL_HISTORY_DIR
-from gaffer.history.vaastav import SEASONS
+from gaffer.history.files import read_csv
+from gaffer.history.players import PLAYERS_SCHEMA, player_positions, read_season_players
+from gaffer.history.vaastav import SEASONS, check_seasons
 
 # merged_gw.csv for these seasons is encoded as latin-1, so accented player names (é is the single
 # byte 0xE9) are not valid UTF-8 and decoding them as UTF-8 fails. Every other vaastav file is UTF-8.
 _LATIN_1_SEASONS = frozenset({"2016-17", "2017-18", "2018-19"})
-_POSITIONS = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
-# 2024-25's Assistant Manager chip added managers as element_type 5. They aren't players,
-# and there's no sign that the chip is ever coming back. Drop them.
-ASSISTANT_MANAGER = 5
 # FPL numbered 2019-20's post-lockdown gameweeks 39 to 47 in place of 30 to 38.
 _INTERRUPTED_SEASON = "2019-20"
 _LAST_GAMEWEEK = 38
@@ -121,12 +118,6 @@ _LATER_GAMEWEEK_DTYPES: dict[str, pl.DataType] = {
 }
 # A fixture that was never played has no score.
 _UNPLAYED_EMPTY_COLUMNS = frozenset({"team_h_score", "team_a_score"})
-_PLAYER_DTYPES: dict[str, pl.DataType] = {
-    "id": pl.Int64(),
-    "code": pl.Int64(),
-    "element_type": pl.Int64(),
-    "web_name": pl.String(),
-}
 _TEAM_DTYPES: dict[str, pl.DataType] = {"id": pl.Int64(), "name": pl.String()}
 # master_team_list.csv names the teams of seasons without a teams.csv.
 _TEAM_LIST_DTYPES: dict[str, pl.DataType] = {"season": pl.String(), "team": pl.Int64(), "team_name": pl.String()}
@@ -139,37 +130,30 @@ GAMEWEEK_ROWS_SCHEMA = pl.Schema(
         for column, dtype in (_GAMEWEEK_DTYPES | _LATER_GAMEWEEK_DTYPES).items()
     }
 )
-PLAYERS_SCHEMA = pl.Schema(_PLAYER_DTYPES)
 TEAM_NAMES_SCHEMA = pl.Schema({"team_id": pl.Int64(), "team_name": pl.String()})
 
 
 def load_player_fixtures(history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS) -> pl.DataFrame:
     """One row per player per played fixture, for each of `seasons`, keyed on (season, code, fixture_id)."""
-    if not seasons:
-        raise ValueError("no seasons given")
-    for season in seasons:
-        if season not in SEASONS:
-            raise ValueError(f"unknown season {season!r}; expected one of {', '.join(SEASONS)}")
+    check_seasons(seasons)
     return pl.concat([_load_season(history_dir, season) for season in seasons])
 
 
 def _load_season(history_dir: Path, season: str) -> pl.DataFrame:
     season_dir = history_dir / season
     encoding = "latin-1" if season in _LATIN_1_SEASONS else "utf-8"
-    gameweeks = _read_csv(
+    gameweeks = read_csv(
         (season_dir / "gws" / "merged_gw.csv").read_bytes().decode(encoding),
         label=f"{season}/gws/merged_gw.csv",
         dtypes=_GAMEWEEK_DTYPES,
         later_dtypes=_LATER_GAMEWEEK_DTYPES,
         may_be_empty=_UNPLAYED_EMPTY_COLUMNS,
     ).rename({"GW": "gw"})
-    players = _read_csv(
-        (season_dir / "players_raw.csv").read_text(encoding="utf-8"),
-        label=f"{season}/players_raw.csv",
-        dtypes=_PLAYER_DTYPES,
-    )
     return build_season_fixtures(
-        season, gameweeks=gameweeks, players=players, team_names=_team_names(history_dir, season)
+        season,
+        gameweeks=gameweeks,
+        players=read_season_players(history_dir, season),
+        team_names=_team_names(history_dir, season),
     )
 
 
@@ -201,7 +185,9 @@ def build_season_fixtures(
         raise ValueError(f"{season}: conflicting rows for (element, fixture) {pairs}")
 
     with_teams = played.join(_teams_by_side(played, season), on=["fixture", "was_home"], how="left")
-    with_players = with_teams.join(_positions(players, season), on="element", how="left")
+    with_players = with_teams.join(
+        player_positions(players, season).select("element", "code", "web_name", "position"), on="element", how="left"
+    )
     missing = with_players.filter(pl.col("code").is_null())
     if not missing.is_empty():
         elements = sorted(set(missing.get_column("element")))
@@ -218,36 +204,6 @@ def build_season_fixtures(
     return _with_season(named.filter(pl.col("position").is_not_null()), season).select(PLAYER_FIXTURES_SCHEMA)
 
 
-def _read_csv(
-    text: str,
-    label: str,
-    dtypes: Mapping[str, pl.DataType],
-    later_dtypes: Mapping[str, pl.DataType] | None = None,
-    may_be_empty: frozenset[str] = frozenset(),
-) -> pl.DataFrame:
-    """The `dtypes` columns of a CSV file, plus any `later_dtypes` columns, which are null when the file lacks them.
-
-    Raises
-    ------
-    ValueError
-        If a `dtypes` column is missing, a cell doesn't parse as its column's type, or a cell outside
-        `may_be_empty` is empty. `label` names the file in the message.
-    """
-    later = dict(later_dtypes or {})
-    try:
-        table = pl.read_csv(text.encode("utf-8"), schema_overrides={**dtypes, **later}, infer_schema=False)
-    except pl.exceptions.ComputeError as exc:
-        raise ValueError(f"{label}: {exc}") from exc
-    missing = [column for column in dtypes if column not in table.columns]
-    if missing:
-        raise ValueError(f"{label}: missing columns {missing}")
-    empty = [column for column in dtypes if column not in may_be_empty and table.get_column(column).has_nulls()]
-    if empty:
-        raise ValueError(f"{label}: empty cells in {empty}")
-    absent = [pl.lit(None, dtype).alias(column) for column, dtype in later.items() if column not in table.columns]
-    return table.with_columns(absent).select([*dtypes, *later])
-
-
 def _teams_by_side(played: pl.DataFrame, season: str) -> pl.DataFrame:
     """Each fixture side's team: the opponent named by the rows on the other side."""
     sides = played.select(
@@ -262,26 +218,12 @@ def _teams_by_side(played: pl.DataFrame, season: str) -> pl.DataFrame:
     return sides
 
 
-def _positions(players: pl.DataFrame, season: str) -> pl.DataFrame:
-    """Each player's code, name and position. Assistant managers get a null position."""
-    unknown = players.filter(~pl.col("element_type").is_in([*_POSITIONS, ASSISTANT_MANAGER]))
-    if not unknown.is_empty():
-        player = unknown.row(0, named=True)
-        raise ValueError(f"{season}: unknown element_type {player['element_type']} for player {player['id']}")
-    return players.select(
-        pl.col("id").alias("element"),
-        "code",
-        "web_name",
-        pl.col("element_type").replace_strict(_POSITIONS, default=None, return_dtype=pl.String).alias("position"),
-    )
-
-
 def _team_names(history_dir: Path, season: str) -> pl.DataFrame:
     teams_file = history_dir / season / "teams.csv"
     if teams_file.exists():
-        teams = _read_csv(teams_file.read_text(encoding="utf-8"), label=f"{season}/teams.csv", dtypes=_TEAM_DTYPES)
+        teams = read_csv(teams_file.read_text(encoding="utf-8"), label=f"{season}/teams.csv", dtypes=_TEAM_DTYPES)
         return teams.select(pl.col("id").alias("team_id"), pl.col("name").alias("team_name"))
-    team_list = _read_csv(
+    team_list = read_csv(
         (history_dir / "master_team_list.csv").read_text(encoding="utf-8"),
         label="master_team_list.csv",
         dtypes=_TEAM_LIST_DTYPES,

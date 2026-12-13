@@ -12,9 +12,9 @@ from pydantic import TypeAdapter
 
 from gaffer import storage
 from gaffer.config import FPL_HISTORY_DIR, RAW_DIR
-from gaffer.history.fixtures import ASSISTANT_MANAGER
 from gaffer.history.gameweeks import TARGET_HORIZONS
 from gaffer.history.live import LiveBootstrap, LiveFixture, load_combined_player_fixtures, load_live_season
+from gaffer.history.players import ASSISTANT_MANAGER
 from gaffer.history.vaastav import SEASONS
 
 _SCHEDULE_DTYPES = pl.Schema(
