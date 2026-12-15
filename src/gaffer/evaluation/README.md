@@ -35,6 +35,32 @@ fetch time, and never overwritten. Unlike a backtest, these predictions were mad
 the games were played, so once they are, the saved runs are a genuinely out-of-sample
 record of the predictor. It raises when no gameweek is left to predict.
 
+## Season splits
+
+Every experiment uses the same fixed splits (`evaluation/splits.py`). Results from
+different splits can't be compared, so a different split is a different experiment.
+
+| Split    | Seasons            | Used for                                              |
+|----------|--------------------|-------------------------------------------------------|
+| history  | 2016-17 to 2019-20 | Look-back for features only; never fitted or scored   |
+| train    | 2020-21 to 2022-23 | Fitting, and tuning by rolling forward within it      |
+| validate | 2023-24            | Choosing a model within an experiment                 |
+| test     | 2024-25            | Comparing versions                                    |
+| holdout  | 2025-26            | Final reporting, once per model family                |
+| live     | 2026-27            | The season being played                               |
+
+`with_split(table)` adds a `split` column, and refuses a season that has none, so a new
+season needs a deliberate place in `SEASON_SPLITS`.
+
+**The holdout is sealed in code.** Every evaluation passes its predictions through
+`scorable(predictions)` before computing a metric. It raises if any 2025-26 rows are
+there. Drop them with `without_holdout(predictions)`, or pass `include_holdout=True` for
+a final report. Backtests still predict 2025-26; the guard is on scoring, not predicting.
+
+**The test split is sealed by habit.** Test metrics are computed for every experiment
+but are not iterated against. A change to a model after seeing test numbers requires
+re-running on holdout for final reporting.
+
 ## How the runner works
 
 `run_backtest` walks every (season, gameweek t) in order. At t the predictor is given:
