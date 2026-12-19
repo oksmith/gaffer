@@ -164,7 +164,7 @@ def _load_season(history_dir: Path, season: str) -> pl.DataFrame:
         season,
         gameweeks=gameweeks,
         players=read_season_players(history_dir, season),
-        team_names=_team_names(history_dir, season),
+        team_names=load_team_names(history_dir, season),
     )
 
 
@@ -229,7 +229,8 @@ def _teams_by_side(played: pl.DataFrame, season: str) -> pl.DataFrame:
     return sides
 
 
-def _team_names(history_dir: Path, season: str) -> pl.DataFrame:
+def load_team_names(history_dir: Path, season: str) -> pl.DataFrame:
+    """A season's team ids and FPL names (TEAM_NAMES_SCHEMA), from its teams.csv, or master_team_list.csv if it has none."""
     teams_file = history_dir / season / "teams.csv"
     if teams_file.exists():
         teams = read_csv(teams_file.read_text(encoding="utf-8"), label=f"{season}/teams.csv", dtypes=_TEAM_DTYPES)

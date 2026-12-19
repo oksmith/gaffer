@@ -34,7 +34,7 @@ Understat itself has been offline since November 2026, so this copy is all there
 ## The tables
 
 The tables are built in memory from those files, by `fixtures.py`, `gameweeks.py`,
-`schedule.py` and `players.py`; nothing is cached on disk.
+`schedule.py`, `players.py` and `understat.py`; nothing is cached on disk.
 Loading every season takes well under a second.
 
 ```python
@@ -177,6 +177,41 @@ corrects a spelling, and that isn't drift in the data we model on.
 | 2024-25 | 184029 | 13      | Martin     | Ødegaard             | Ødegaard | MID      |
 | 2024-25 | 476344 | 38      | Jhon       | Durán                | Duran    | FWD      |
 | 2024-25 | 118748 | 328     | Mohamed    | Salah                | M.Salah  | MID      |
+
+### Understat: `understat.load_understat_player_matches()`
+
+**One row per Understat player per Premier League match**, keyed on (`understat_id`,
+`match_id`), for 2016-17 to 2024-25, from vaastav's copy (`fetch-understat-history`).
+Columns: `season`, `date`, `match_id`, `understat_id`, `player_name`, `home_team`,
+`away_team` (FPL's names), `home_goals`, `away_goals`, `minutes`, `position`, `goals`,
+`xg`, `npg`, `npxg`, `xa`, `assists`, `shots`, `key_passes`, `xg_chain`, `xg_buildup` and
+`source` (`"vaastav"`). It isn't joined to FPL's tables yet: the files don't say which side
+a player was on, and matching Understat players to FPL's `code` is its own ticket.
+
+- **Every league is in the files**, with no league column. A match is kept when both teams
+  were in FPL that season, after mapping Understat's names to FPL's (`UNDERSTAT_TEAM_NAMES`).
+  If exactly one is, the other must be a Premier League team missing from the map, so it raises.
+- **A career appears in each folder the player has a file in;** the latest folder wins.
+  The folders differ only by rounding (xG by at most 0.000005), and on one date (Fulham v
+  Burnley, 2018).
+- **Names** come from the file name, with vaastav's `&#039;` turned back into an apostrophe.
+
+| season  | date       | match_id | understat_id | player_name   | home_team | away_team   | minutes | goals | xg   | xa   |
+|---------|------------|----------|--------------|---------------|-----------|-------------|---------|-------|------|------|
+| 2023-24 | 2023-08-13 | 22283    | 1250         | Mohamed Salah | Chelsea   | Liverpool   | 84      | 0     | 0.21 | 0.39 |
+| 2023-24 | 2023-08-19 | 22288    | 1250         | Mohamed Salah | Liverpool | Bournemouth | 90      | 1     | 1.90 | 0.05 |
+
+**Coverage**, as Understat's appearances (minutes > 0) against FPL's. A season is only
+complete for players who still had a file in 2021-22 or later:
+
+| Season  | Matches | Appearances | Goals |
+|---------|---------|-------------|-------|
+| 2016-17 | 380     | 46%         | 58%   |
+| 2017-18 | 380     | 60%         | 67%   |
+| 2018-19 | 380     | 73%         | 79%   |
+| 2019-20 | 380     | 89%         | 96%   |
+| 2020-21 to 2023-24 | 380 | 100% | 100% |
+| 2024-25 | 309 (to GW31) | 79% | 81% |
 
 ## Season quirks
 
