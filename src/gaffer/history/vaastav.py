@@ -10,7 +10,7 @@ import httpx
 from pydantic import BaseModel
 
 from gaffer import storage
-from gaffer.config import FPL_HISTORY_DIR, REQUEST_TIMEOUT, UNDERSTAT_HISTORY_DIR, USER_AGENT
+from gaffer.config import FPL_HISTORY_DIR, REQUEST_TIMEOUT, UNDERSTAT_VAASTAV_DIR, USER_AGENT
 from gaffer.retry import get_with_retries
 
 logger = logging.getLogger(__name__)
@@ -140,7 +140,7 @@ def fetch_fpl_history(
 
 def fetch_understat_history(
     client: httpx.Client,
-    understat_dir: Path = UNDERSTAT_HISTORY_DIR,
+    understat_dir: Path = UNDERSTAT_VAASTAV_DIR,
     seasons: tuple[str, ...] = UNDERSTAT_SEASONS,
     *,
     sleep: Callable[[float], None] = time.sleep,
