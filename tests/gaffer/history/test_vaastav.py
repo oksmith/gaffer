@@ -234,3 +234,12 @@ def test_understat_fetch_records_the_commit_and_refuses_a_different_one(tmp_path
 def test_understat_fetch_rejects_a_season_vaastav_has_no_player_files_for(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no Understat player files for '2020-21'"):
         _fetch_understat(_understat_client({}, []), tmp_path, ("2020-21",))
+
+
+def test_understat_fetch_downloads_a_file_whose_name_holds_url_characters(tmp_path: Path) -> None:
+    # vaastav saved apostrophes as the HTML entity &#039;, and a bare # would end the URL's path.
+    folder = {"Dara_O&#039;Shea_8756.csv": b"o'shea"}
+
+    _fetch_understat(_understat_client({"2024-25": folder}, []), tmp_path, ("2024-25",))
+
+    assert (tmp_path / "2024-25" / "Dara_O&#039;Shea_8756.csv").read_bytes() == b"o'shea"

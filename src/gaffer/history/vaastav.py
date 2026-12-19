@@ -4,6 +4,7 @@ import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel
@@ -54,7 +55,7 @@ UNDERSTAT_SEASONS = ("2021-22", "2022-23", "2023-24", "2024-25")
 _UNDERSTAT_NON_PLAYER_PREFIX = "understat_"
 _TREE_URL = "https://api.github.com/repos/{repository}/git/trees/{commit}:data/{season}/understat"
 # A polite gap between the ~2,900 file downloads.
-_UNDERSTAT_DOWNLOAD_DELAY = 0.2  # seconds
+_UNDERSTAT_DOWNLOAD_DELAY = 0.1  # seconds
 
 
 class VaastavSource(BaseModel, frozen=True, extra="forbid"):
@@ -166,7 +167,8 @@ def fetch_understat_history(
                 skipped.append(path)
                 continue
             sleep(_UNDERSTAT_DOWNLOAD_DELAY)
-            remote = f"{season}/understat/{name}"
+            # Some names hold characters with a meaning in URLs, such as the # of "O&#039;Shea".
+            remote = f"{season}/understat/{quote(name)}"
             try:
                 response = get_with_retries(client, remote, sleep=sleep)
             except httpx.HTTPError as exc:
