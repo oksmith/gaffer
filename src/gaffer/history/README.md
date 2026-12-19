@@ -14,6 +14,23 @@ files (MIT licence) into the gitignored `data/historical/fpl/`, keeping vaastav'
 `VAASTAV_COMMIT` in `vaastav.py`. `source.json` records which commit a folder came from,
 and fetching into it from a different commit is refused. Files already on disk are skipped.
 
+### Understat, from vaastav's copy
+
+```bash
+uv run fetch-understat-history
+```
+
+This downloads vaastav's Understat player files for 2021-22 to 2024-25 into
+`data/historical/understat/vaastav/{season}/`: about 2,900 files, around 40 MB, 0.2 s apart.
+Each season's folder is listed through GitHub's API at the same pinned commit. Only the
+per-player files (`{Name}_{understat_id}.csv`) are downloaded; vaastav's team files and
+season totals are left out. Like `fetch-history`, it skips files already on disk and records
+the commit in `source.json`.
+
+Each player file is that player's whole Understat career, in every league Understat covers.
+Earlier vaastav seasons have no player files, and 2024-25 stops at GW31 (5 April 2025).
+Understat itself has been offline since November 2026, so this copy is all there is for now.
+
 ## The tables
 
 The tables are built in memory from those files, by `fixtures.py`, `gameweeks.py`,
