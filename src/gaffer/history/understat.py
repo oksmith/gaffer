@@ -20,8 +20,11 @@ from pathlib import Path
 import polars as pl
 
 from gaffer import storage
-from gaffer.config import UNDERSTAT_KAGGLE_DIR, UNDERSTAT_PLAYER_MATCHES_PATH, UNDERSTAT_XGTABLES_DIR
+from gaffer.config import FPL_HISTORY_DIR, UNDERSTAT_KAGGLE_DIR, UNDERSTAT_PLAYER_MATCHES_PATH, UNDERSTAT_XGTABLES_DIR
 from gaffer.history.files import read_csv
+from gaffer.history.fixtures import load_player_fixtures
+from gaffer.history.players import load_player_seasons
+from gaffer.history.understat_matching import match_to_fpl
 
 logger = logging.getLogger(__name__)
 
@@ -173,6 +176,7 @@ UNDERSTAT_PLAYER_MATCHES_SCHEMA = [
 def load_understat_player_matches(path: Path = UNDERSTAT_PLAYER_MATCHES_PATH) -> pl.DataFrame:
     """The Understat table `build-understat` saved: one row per player per Premier League match, 2016-17 to 2025-26.
 
+    `season`, `fixture_id` and `code` are FPL's, and join it to the per-fixture table.
     Its Parquet metadata records what it was built from (`kaggle_url`, `xgtables_url`, `built_at`).
     """
     if not path.exists():
@@ -184,12 +188,22 @@ def build_understat(
     *,
     kaggle_dir: Path = UNDERSTAT_KAGGLE_DIR,
     xgtables_dir: Path = UNDERSTAT_XGTABLES_DIR,
+    history_dir: Path = FPL_HISTORY_DIR,
     path: Path = UNDERSTAT_PLAYER_MATCHES_PATH,
     xgtables_seasons: tuple[str, ...] = _XGTABLES_SEASONS,
 ) -> Path:
-    """Build the Understat table from both archives and save it to `path`, recording its sources in the file."""
-    table = build_understat_player_matches(
+    """Build the Understat table from both archives, match it to FPL's history, and save it to `path`.
+
+    The file's metadata records the archives. Nothing is saved if any player can't be matched.
+    """
+    player_matches = build_understat_player_matches(
         kaggle_dir=kaggle_dir, xgtables_dir=xgtables_dir, xgtables_seasons=xgtables_seasons
+    )
+    seasons = (_KAGGLE_SEASON, *xgtables_seasons)
+    table = match_to_fpl(
+        player_matches,
+        player_fixtures=load_player_fixtures(history_dir, seasons),
+        player_seasons=load_player_seasons(history_dir, seasons),
     )
     metadata = {
         "kaggle_url": KAGGLE_URL,
@@ -353,4 +367,5 @@ def main() -> None:
     path = build_understat()
     table = load_understat_player_matches(path)
     counts = dict(table.group_by("source").len().iter_rows())
-    logger.info(f"wrote {table.height} player-matches to {path} ({counts})")
+    players = table.get_column("understat_id").n_unique()
+    logger.info(f"wrote {table.height} player-matches to {path} ({counts}), {players} players all matched to FPL data successfully")

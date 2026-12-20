@@ -47,7 +47,8 @@ uv run build-understat
 This writes `data/historical/understat/player_matches.parquet`, which
 `load_understat_player_matches()` reads. The file's Parquet metadata records `kaggle_url`,
 `xgtables_url` and `built_at`. Rebuilding overwrites it, so rebuild after changing
-`understat.py`.
+`understat.py` or `understat_matching.py`. It needs `fetch-history`'s files too, to match
+Understat's players to FPL's.
 
 ### Checking Understat against vaastav's copy
 
@@ -217,9 +218,11 @@ corrects a spelling, and that isn't drift in the data we model on.
 `match_id`), for 2016-17 to 2025-26, as saved by `build-understat`.
 Columns: `season`, `date`, `match_id`, `understat_id`, `player_name`, `home_team`,
 `away_team` (FPL's names), `home_goals`, `away_goals`, `minutes`, `position`, `goals`,
-`xg`, `npg`, `npxg`, `xa`, `assists`, `shots`, `key_passes`, `xg_chain`, `xg_buildup` and
-`source` (`"kaggle"` or `"xgtables"`). It isn't joined to FPL's tables yet: matching
-Understat players to FPL's `code` is its own ticket, and gives each player's team and side.
+`xg`, `npg`, `npxg`, `xa`, `assists`, `shots`, `key_passes`, `xg_chain`, `xg_buildup`,
+`source` (`"kaggle"` or `"xgtables"`), and FPL's `fixture_id` and `code`. Join it to the
+per-fixture table on (`season`, `fixture_id`, `code`), which also gives each player's team and
+side. Use that table's `kickoff_time` rather than `date`, which is a day late for a few evening
+matches.
 
 - **`npg` and `npxg` are worked out from the shots,** as neither archive has them per match:
   goals and xG less the player's penalty goals and penalty xG in that match.
@@ -227,6 +230,16 @@ Understat players to FPL's `code` is its own ticket, and gives each player's tea
   no players, a repeated player, an unknown team, or shots but no xG.
 - **Other leagues are left out,** including a player's matches before they joined the
   Premier League.
+
+**How players are matched** (`understat_matching.py`): a match is FPL's fixture between the same
+teams that season. A player is the FPL player who played in every one of their matches and
+shares a word of their name, ignoring accents. If several fit, the one with exactly the same
+name words is taken.
+
+If any player can't be matched, fits several, or ends up sharing a `code`, the build fails,
+saves nothing, and lists them all. Resolve each by adding `understat_id: code` to
+`CODE_OVERRIDES`. It has one entry, Evan Ferguson, because of the 2024-25 difference below. All
+1,909 players are matched.
 
 | season  | date       | match_id | understat_id | player_name   | home_team | away_team   | minutes | goals | xg   | xa   |
 |---------|------------|----------|--------------|---------------|-----------|-------------|---------|-------|------|------|

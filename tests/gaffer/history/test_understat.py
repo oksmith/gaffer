@@ -15,6 +15,7 @@ from support.understat_files import (
     xgtables_fixture,
     xgtables_shot,
 )
+from support.vaastav_files import match, write_season
 
 _KAGGLE_GAME = kaggle_game(1, date="2016-08-13", home="Arsenal", away="Tottenham")
 _KAGGLE_LINEUP = kaggle_lineup(1, 10, "Petr Cech")
@@ -218,22 +219,63 @@ def test_a_bad_cell_raises_naming_the_file(tmp_path: Path) -> None:
         _build(tmp_path)
 
 
-def test_build_understat_saves_the_table_with_its_sources(tmp_path: Path) -> None:
-    _write_sources(tmp_path)
-    path = tmp_path / "player_matches.parquet"
+def _write_fpl_seasons(tmp_path: Path, *, raya: tuple[str, str, str] = ("David", "Raya", "Raya")) -> None:
+    """FPL's history for the matches in `_write_matchable_sources`, with the codes 1001 for Cech and 1002 for Raya."""
+    for season, element, name in (("2016-17", 1, ("Petr", "Cech", "Cech")), ("2024-25", 2, raya)):
+        rows = match(5, 1, home=(1, element), away=(2, 3), minutes=90)
+        write_season(tmp_path / "fpl", season, rows, names={element: name})
 
-    understat.build_understat(
+
+def _write_matchable_sources(tmp_path: Path) -> None:
+    """One Arsenal v Burnley match in each archive, with Cech in Kaggle's and Raya in xGTables'."""
+    game = kaggle_game(1, date="2016-08-13", home="Arsenal", away="Burnley")
+    write_kaggle_files(tmp_path / "kaggle", [game], [_KAGGLE_LINEUP])
+    fixture = xgtables_fixture(2, date="2024-08-17", home="Arsenal", away="Burnley")
+    write_xgtables_files(tmp_path / "xgtables" / "2024", [fixture], [_XGTABLES_APPEARANCE])
+
+
+def _build_and_save(tmp_path: Path) -> Path:
+    return understat.build_understat(
         kaggle_dir=tmp_path / "kaggle",
         xgtables_dir=tmp_path / "xgtables",
-        path=path,
+        history_dir=tmp_path / "fpl",
+        path=tmp_path / "player_matches.parquet",
         xgtables_seasons=("2024-25",),
     )
 
-    assert understat.load_understat_player_matches(path).equals(_build(tmp_path))
-    metadata = pl.read_parquet_metadata(path)
+
+def test_build_understat_saves_the_table_matched_to_fpl(tmp_path: Path) -> None:
+    _write_matchable_sources(tmp_path)
+    _write_fpl_seasons(tmp_path)
+
+    table = understat.load_understat_player_matches(_build_and_save(tmp_path))
+
+    assert table.drop("fixture_id", "code").equals(_build(tmp_path))
+    assert table.select("season", "fixture_id", "code", "player_name").rows() == [
+        ("2016-17", 5, 1001, "Petr Cech"),
+        ("2024-25", 5, 1002, "David Raya"),
+    ]
+
+
+def test_build_understat_records_its_sources_in_the_file(tmp_path: Path) -> None:
+    _write_matchable_sources(tmp_path)
+    _write_fpl_seasons(tmp_path)
+
+    metadata = pl.read_parquet_metadata(_build_and_save(tmp_path))
+
     assert metadata["kaggle_url"] == understat.KAGGLE_URL
     assert metadata["xgtables_url"] == understat.XGTABLES_URL
     assert "built_at" in metadata
+
+
+def test_build_understat_saves_nothing_if_a_player_cannot_be_matched(tmp_path: Path) -> None:
+    _write_matchable_sources(tmp_path)
+    _write_fpl_seasons(tmp_path, raya=("Aaron", "Ramsdale", "Ramsdale"))
+
+    with pytest.raises(ValueError, match="20 David Raya"):
+        _build_and_save(tmp_path)
+
+    assert not (tmp_path / "player_matches.parquet").exists()
 
 
 def test_loading_before_building_raises_with_how_to_build(tmp_path: Path) -> None:
