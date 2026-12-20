@@ -19,9 +19,11 @@ DATA_DIR = Path(__file__).resolve().parents[2] / "data"  # repo-root/data
 RAW_DIR = DATA_DIR / "raw"
 FPL_HISTORY_DIR = DATA_DIR / "historical" / "fpl"
 UNDERSTAT_DIR = DATA_DIR / "historical" / "understat"
-UNDERSTAT_VAASTAV_DIR = UNDERSTAT_DIR / "vaastav"
 UNDERSTAT_KAGGLE_DIR = UNDERSTAT_DIR / "kaggle" / "codytipton-player-stats-per-game"
+UNDERSTAT_XGTABLES_DIR = UNDERSTAT_DIR / "xgtables" / "epl"
 # Built once from the two archives above by `build-understat`.
 UNDERSTAT_PLAYER_MATCHES_PATH = UNDERSTAT_DIR / "player_matches.parquet"
+# A third archive, used only to check that table.
+UNDERSTAT_VAASTAV_DIR = UNDERSTAT_DIR / "vaastav"
 PREDICTIONS_DIR = DATA_DIR / "predictions"
 SNAPSHOTS_DIR = DATA_DIR / "snapshots"

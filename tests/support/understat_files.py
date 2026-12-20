@@ -1,13 +1,13 @@
-"""Writes small vaastav-shaped Understat player files (one per player, every league) for the history tests."""
+"""Writes small Understat files for the history tests, shaped like Kaggle's, xGTables' and vaastav's copies."""
 
 import csv
 import io
+from collections.abc import Sequence
 from pathlib import Path
 
 
 def match_row(match_id: int, *, date: str, home: str, away: str, **stats: object) -> dict:
-    """One row of an Understat player file: the player's stats in one match. The season is the date's."""
-    year, month = int(date[:4]), int(date[5:7])
+    """One row of a vaastav player file: the player's stats in one match. The season is the date's."""
     row: dict[str, object] = {
         "goals": 0,
         "shots": 0,
@@ -20,7 +20,7 @@ def match_row(match_id: int, *, date: str, home: str, away: str, **stats: object
         "a_goals": 0,
         "date": date,
         "id": match_id,
-        "season": year if month >= 7 else year - 1,
+        "season": _start_year(date),
         "roster_id": 1000 + match_id,
         "xA": 0.0,
         "assists": 0,
@@ -33,32 +33,17 @@ def match_row(match_id: int, *, date: str, home: str, away: str, **stats: object
     return row | stats
 
 
-def write_player_file(understat_dir: Path, folder: str, file_name: str, rows: list[dict]) -> None:
+def write_player_file(understat_dir: Path, folder: str, file_name: str, rows: Sequence[dict]) -> None:
     """A player's file, as `{Name}_{understat_id}.csv`, in one of vaastav's season folders."""
-    out = io.StringIO()
-    writer = csv.DictWriter(out, list(match_row(1, date="2024-08-17", home="A", away="B")))
-    writer.writeheader()
-    writer.writerows(rows)
-    path = understat_dir / folder / file_name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(out.getvalue(), encoding="utf-8")
-
-
-def write_fpl_teams(history_dir: Path, season: str, names: list[str]) -> None:
-    """An FPL season's teams.csv, which is all the Understat loader reads from FPL's history."""
-    path = history_dir / season / "teams.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    rows = "".join(f"{team_id},{name}\n" for team_id, name in enumerate(names, start=1))
-    path.write_text(f"id,name\n{rows}", encoding="utf-8")
+    _write_csv(understat_dir / folder / file_name, match_row(1, date="2024-08-17", home="A", away="B"), rows)
 
 
 def kaggle_game(match_id: int, *, date: str, home: str, away: str, league: str = "EPL") -> dict:
     """One row of the Kaggle dataset's general_game_stats.csv. The season is the date's start year."""
-    year, month = int(date[:4]), int(date[5:7])
     return {
         "id": match_id,
         "date": f"{date} 15:00:00",
-        "season": year if month >= 7 else year - 1,
+        "season": _start_year(date),
         "h_goals": 1,
         "a_goals": 0,
         "team_h": home,
@@ -95,17 +80,73 @@ def kaggle_shot(match_id: int, player_id: int, *, xg: float, situation: str = "O
     return {"match_id": match_id, "player_id": player_id, "xG": xg, "situation": situation, "result": result}
 
 
-def write_kaggle_files(kaggle_dir: Path, games: list[dict], lineups: list[dict], shots: list[dict]) -> None:
+def write_kaggle_files(
+    kaggle_dir: Path, games: Sequence[dict], lineups: Sequence[dict], shots: Sequence[dict] = ()
+) -> None:
     """The three files of the Kaggle dataset the Understat build reads. Empty lists write headers only."""
-    headers = {
-        "general_game_stats.csv": list(kaggle_game(1, date="2024-08-17", home="A", away="B")),
-        "lineup_stats.csv": list(kaggle_lineup(1, 1, "A")),
-        "game_events.csv": list(kaggle_shot(1, 1, xg=0.1)),
+    _write_csv(kaggle_dir / "general_game_stats.csv", kaggle_game(1, date="2016-08-13", home="A", away="B"), games)
+    _write_csv(kaggle_dir / "lineup_stats.csv", kaggle_lineup(1, 1, "A"), lineups)
+    _write_csv(kaggle_dir / "game_events.csv", kaggle_shot(1, 1, xg=0.1), shots)
+
+
+def xgtables_fixture(match_id: int, *, date: str, home: str, away: str, score: str = "1-0") -> dict:
+    """One row of an xGTables season's fixtures.csv."""
+    return {"understat_id": match_id, "date": date, "home": home, "away": away, "score": score}
+
+
+def xgtables_appearance(match_id: int, player_id: int, player: str, **stats: object) -> dict:
+    """One row of an xGTables season's appearances.csv: a player's stats in one match."""
+    row: dict[str, object] = {
+        "understat_id": match_id,
+        "player_id": player_id,
+        "side": "h",
+        "player": player,
+        "position": "MC",
+        "minutes": 90,
+        "goals": 0,
+        "shots": 0,
+        "key_passes": 0,
+        "assists": 0,
+        "xg": 0.0,
+        "xa": 0.0,
+        "xg_chain": 0.0,
+        "xg_buildup": 0.0,
     }
-    kaggle_dir.mkdir(parents=True, exist_ok=True)
-    for name, rows in (("general_game_stats.csv", games), ("lineup_stats.csv", lineups), ("game_events.csv", shots)):
-        out = io.StringIO()
-        writer = csv.DictWriter(out, headers[name])
-        writer.writeheader()
-        writer.writerows(rows)
-        (kaggle_dir / name).write_text(out.getvalue(), encoding="utf-8")
+    return row | stats
+
+
+def xgtables_shot(
+    match_id: int, player_id: int, *, xg: float, situation: str = "OpenPlay", result: str = "Goal"
+) -> dict:
+    """One row of an xGTables season's shots.csv."""
+    return {
+        "understat_id": match_id,
+        "player_id": player_id,
+        "understat_xg": xg,
+        "situation": situation,
+        "result": result,
+    }
+
+
+def write_xgtables_files(
+    season_dir: Path, fixtures: Sequence[dict], appearances: Sequence[dict], shots: Sequence[dict] = ()
+) -> None:
+    """The three files of an xGTables season the Understat build reads. Empty lists write headers only."""
+    _write_csv(season_dir / "fixtures.csv", xgtables_fixture(1, date="2024-08-17", home="A", away="B"), fixtures)
+    _write_csv(season_dir / "appearances.csv", xgtables_appearance(1, 1, "A"), appearances)
+    _write_csv(season_dir / "shots.csv", xgtables_shot(1, 1, xg=0.1), shots)
+
+
+def _start_year(date: str) -> int:
+    year, month = int(date[:4]), int(date[5:7])
+    return year if month >= 7 else year - 1
+
+
+def _write_csv(path: Path, example: dict, rows: Sequence[dict]) -> None:
+    """Write `rows` under the columns of `example`."""
+    out = io.StringIO()
+    writer = csv.DictWriter(out, list(example))
+    writer.writeheader()
+    writer.writerows(rows)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(out.getvalue(), encoding="utf-8")
