@@ -29,6 +29,9 @@ fixture counts come from the live schedule (`schedule.load_live_schedule`): the 
 as FPL schedules them now, for each player's current team. Every player in the schedule
 is predicted, with a count of 0 for a gameweek without a fixture.
 
+The model isn't fitted first, so `predict` only works for a predictor with nothing to fit,
+such as the baseline.
+
 The output has the predictions table's columns, with `actual` null. Each run is saved to
 `data/predictions/upcoming/{predictor}/{fetched_at}.parquet`, named by the snapshot's
 fetch time, and never overwritten. Unlike a backtest, these predictions were made before
@@ -61,18 +64,32 @@ a final report. Backtests still predict 2025-26; the guard is on scoring, not pr
 but are not iterated against. A change to a model after seeing test numbers requires
 re-running on holdout for final reporting.
 
-## How the runner works
+## How a backtest works
 
-`run_backtest` walks every (season, gameweek t) in order. At t the predictor is given:
+A predictor (`gaffer/predictors/predictor.py`) is two things:
 
-- `history`: every per-gameweek row (see `gaffer/history/README.md`) from before t. That's
-  this season only, unless `include_earlier_seasons` is set.
-- `upcoming`: the players to predict, i.e. everyone with a row at t, with
-  `fixtures_next_1/3/5`, their fixture counts over each horizon. Counts only, no results.
-  They're counted from the played schedule (`schedule.load_played_schedule`), passed in
-  as `run_backtest(..., schedule=...)`.
+- **`build_features(history, upcoming)`**, a function that returns `upcoming` with its features
+  added as columns.
+  - `upcoming` is the player-gameweeks to predict, with `fixtures_next_1/3/5`, their fixture
+    counts over each horizon. They're counted from the played schedule
+    (`schedule.load_played_schedule`).
+  - `history` is the per-gameweek table (see `gaffer/history/README.md`) without its targets:
+    an earlier gameweek's `points_next_5` would give away points from the one being predicted.
+- **A model**: any class with `fit(rows)` and `predict(rows)`. `fit` gets the features with
+  their targets (`points_next_1/3/5`), and `predict` gets the features alone. It returns
+  season, gameweek, `code`, horizon and prediction, for every row and horizon.
 
-So a predictor can't see anything from t onwards. A leakage test checks this guarantee.
+`run_backtest` builds the features for every gameweek at once, fits the model once on the
+train seasons, and predicts every season with it. Add a predictor to `PREDICTORS` in
+`backtest.py` to run it.
+
+**The same function builds features for a backtest and for `predict`,** which passes just the
+gameweek to come. So the two can't drift apart.
+
+**Features must use only gameweeks before their own.** `history` holds later ones too, so
+every backtest checks this before it fits anything. At GW2, GW19 and GW38 of each season, it
+builds the features again from only the earlier rows, and raises if they differ.
+`check_no_leakage` can check any other gameweeks.
 
 ## The predictions table
 
@@ -101,11 +118,15 @@ So a predictor can't see anything from t onwards. A leakage test checks this gua
   counts a January signing's fixtures for their new club. Like the point above, it's
   about where they played, never what they did there. Rows affected by a transfer may
   need leaving out of test-set evaluation later.
-- **Warm-up.** Without earlier seasons, early-season predictions rest on few gameweeks and
-  are noisy. Evaluation can leave out the first gameweeks for every predictor alike.
+- **Train predictions flatter a model.** Every season is predicted, including the ones it was
+  fitted on. `with_split(predictions)` tells them apart.
+- **Warm-up.** The baseline uses only the current season, so its early-season predictions rest
+  on few gameweeks and are noisy. Evaluation can leave out the first gameweeks for every predictor alike.
 
 ## Predictors
 
 - **`rolling-points`** (`gaffer.predictors.rolling_points`): points per fixture over the
   player's last 5 gameweeks with a fixture (fewer in the warm-up), times their fixtures in
   the horizon. A double gameweek predicts about twice a single, and a blank predicts 0.
+- **`rolling-points-3`**: the same over the last 3 gameweeks. For another window, add
+  `rolling_points.build_features(n)` to `PREDICTORS`.

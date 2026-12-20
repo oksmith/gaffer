@@ -14,12 +14,19 @@ import polars as pl
 
 from gaffer import storage
 from gaffer.config import FPL_HISTORY_DIR, PREDICTIONS_DIR, RAW_DIR
-from gaffer.evaluation.backtest import PREDICTIONS_DTYPES, PREDICTIONS_SCHEMA, PREDICTORS, Predictor, check_predictions
+from gaffer.evaluation.backtest import (
+    PREDICTIONS_DTYPES,
+    PREDICTIONS_SCHEMA,
+    PREDICTORS,
+    build_checked_features,
+    check_predictions,
+)
 from gaffer.fetch_data import FetchReport
 from gaffer.history.gameweeks import load_player_gameweeks
 from gaffer.history.live import LiveBootstrap, LiveGameweek, load_live_season
 from gaffer.history.schedule import count_upcoming_fixtures, load_live_schedule
 from gaffer.history.vaastav import SEASONS
+from gaffer.predictors.predictor import Predictor
 
 logger = logging.getLogger(__name__)
 
@@ -35,18 +42,17 @@ def predict_upcoming(
 ) -> pl.DataFrame:
     """`predictor`'s predictions at `gameweek` for every player in `schedule`, in the backtest's columns.
 
-    `actual` is null, since the gameweeks haven't been played.
+    `actual` is null, since the gameweeks haven't been played. The model isn't fitted first, so this
+    is only for a predictor with nothing to fit.
     """
     players = schedule.select("season", pl.lit(gameweek, pl.Int64).alias("gameweek"), "code").unique(
         maintain_order=True
     )
     upcoming = count_upcoming_fixtures(schedule, players)
-    season = players.get_column("season").first()
-    output = check_predictions(predictor(history, upcoming), upcoming, where=f"{season} GW{gameweek}")
+    features = build_checked_features(predictor.build_features, history, upcoming)
+    output = check_predictions(predictor.create_model().predict(features), upcoming)
     return (
         output.with_columns(
-            pl.lit(season).alias("season"),
-            pl.lit(gameweek).alias("gameweek"),
             pl.lit(None).alias("actual"),
             pl.lit(name).alias("predictor"),
         )
