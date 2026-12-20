@@ -1,4 +1,4 @@
-"""Reads vaastav's CSV files with explicit column types."""
+"""Reads the archives' CSV files with explicit column types."""
 
 from collections.abc import Mapping
 
@@ -17,13 +17,13 @@ def read_csv(
     Raises
     ------
     ValueError
-        If a `dtypes` column is missing, a cell doesn't parse as its column's type, or a cell outside
+        If the file is empty, a `dtypes` column is missing, a cell doesn't parse as its column's type, or a cell outside
         `may_be_empty` is empty. `label` names the file in the message.
     """
     later = dict(later_dtypes or {})
     try:
         table = pl.read_csv(text.encode("utf-8"), schema_overrides={**dtypes, **later}, infer_schema=False)
-    except pl.exceptions.ComputeError as exc:
+    except (pl.exceptions.ComputeError, pl.exceptions.NoDataError) as exc:
         raise ValueError(f"{label}: {exc}") from exc
     missing = [column for column in dtypes if column not in table.columns]
     if missing:

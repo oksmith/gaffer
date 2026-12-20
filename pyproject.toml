@@ -26,7 +26,6 @@ dev = [
 fetch-data = "gaffer.fetch_data:main"
 snapshot = "gaffer.snapshots:main"
 fetch-history = "gaffer.history.vaastav:main"
-fetch-understat-history = "gaffer.history.vaastav:understat_main"
 build-understat = "gaffer.history.understat:main"
 backtest = "gaffer.evaluation.backtest:main"
 predict = "gaffer.predict:main"

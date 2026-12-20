@@ -14,43 +14,55 @@ files (MIT licence) into the gitignored `data/historical/fpl/`, keeping vaastav'
 `VAASTAV_COMMIT` in `vaastav.py`. `source.json` records which commit a folder came from,
 and fetching into it from a different commit is refused. Files already on disk are skipped.
 
-### Understat, from vaastav's copy
+### Understat, from two archives
+
+At time of writing (December 2026), Understat itself is offline. So for training models we fetch the Understat data from two copies
+saved before then. Both hold Understat's own match line-ups and shots, and both are
+downloaded by hand into the gitignored `data/historical/understat/`:
+
+- **2016-17:** Kaggle's
+  [codytipton/player-stats-per-game-understat](https://www.kaggle.com/datasets/codytipton/player-stats-per-game-understat)
+  (MIT licence, 289 MB, needs an account), into `kaggle/codytipton-player-stats-per-game/`.
+  The build reads `general_game_stats.csv`, `lineup_stats.csv` and `game_events.csv`.
+- **2017-18 to 2025-26:** [xGTables](https://www.xgtables.io/understat-data), into
+  `xgtables/epl/{start year}/`. The build reads `fixtures.csv`, `appearances.csv` and
+  `shots.csv`. It states no licence and asks for credit to Understat, so don't republish
+  the files. It has nothing for 2016-17.
+
+To download the xGTables files, run this from the repo root:
 
 ```bash
-uv run fetch-understat-history
+for y in 2017 2018 2019 2020 2021 2022 2023 2024 2025; do for f in appearances fixtures shots; do
+  curl -fL --create-dirs -o data/historical/understat/xgtables/epl/$y/$f.csv \
+    https://www.xgtables.io/history/epl/$y/$f.csv
+done; done
 ```
 
-This downloads vaastav's Understat player files for 2021-22 to 2024-25 into
-`data/historical/understat/vaastav/{season}/`: about 2,900 files, around 40 MB, 0.2 s apart.
-Each season's folder is listed through GitHub's API at the same pinned commit. Only the
-per-player files (`{Name}_{understat_id}.csv`) are downloaded; vaastav's team files and
-season totals are left out. Like `fetch-history`, it skips files already on disk and records
-the commit in `source.json`.
-
-Each player file is that player's whole Understat career, in every league Understat covers.
-Earlier vaastav seasons have no player files, and 2024-25 stops at GW31 (5 April 2025).
-
-### Understat, from Kaggle
-
-Kaggle's [codytipton/player-stats-per-game-understat](https://www.kaggle.com/datasets/codytipton/player-stats-per-game-understat)
-is Understat's match line-ups, shots and matches for six leagues, 2014-15 to 2024-25. It
-needs a Kaggle account, so it's downloaded by hand into
-`data/historical/understat/kaggle/codytipton-player-stats-per-game/` (289 MB). The build
-reads `general_game_stats.csv`, `lineup_stats.csv` and `game_events.csv`. Its Premier League
-is complete for 2014-15 to 2023-24; 2024-25 stops on 29 September 2024.
-
-### Building the Understat table
+Neither copy changes, so they're combined once:
 
 ```bash
 uv run build-understat
 ```
 
-Understat itself has been offline since November 2026, so the two copies above are all there
-is for now. Neither changes, so `build-understat` combines them once into
-`data/historical/understat/player_matches.parquet` (about 2 MB, 2 seconds), and
-`load_understat_player_matches()` reads that file. The file's Parquet metadata records what
-it was built from: `vaastav_repository`, `vaastav_commit`, `kaggle_dataset`, `kaggle_url`
-and `built_at`. Rebuilding overwrites it, so rebuild after changing `understat.py`.
+This writes `data/historical/understat/player_matches.parquet`, which
+`load_understat_player_matches()` reads. The file's Parquet metadata records `kaggle_url`,
+`xgtables_url` and `built_at`. Rebuilding overwrites it, so rebuild after changing
+`understat.py`.
+
+### Checking Understat against vaastav's copy
+
+```bash
+uv run python -m gaffer.history.understat_check
+```
+
+vaastav's repository has a third copy, used only for this check. It counts, per season, the
+player-matches that differ from the built table or are missing from it, and fails if there
+are any. It reads `data/{season}/understat/` for 2021-22 to 2024-25 at `VAASTAV_COMMIT`,
+copied to `data/historical/understat/vaastav/{season}/`.
+
+Matches where vaastav has shots but no xG aren't compared. There are two, both in 2024-25: Man
+City v Liverpool and Bournemouth v Brentford. vaastav copied them before Understat had worked
+out their xG.
 
 ## The tables
 
@@ -202,47 +214,36 @@ corrects a spelling, and that isn't drift in the data we model on.
 ### Understat: `understat.load_understat_player_matches()`
 
 **One row per Understat player per Premier League match**, keyed on (`understat_id`,
-`match_id`), for 2016-17 to 2024-25, as saved by `build-understat`.
+`match_id`), for 2016-17 to 2025-26, as saved by `build-understat`.
 Columns: `season`, `date`, `match_id`, `understat_id`, `player_name`, `home_team`,
 `away_team` (FPL's names), `home_goals`, `away_goals`, `minutes`, `position`, `goals`,
 `xg`, `npg`, `npxg`, `xa`, `assists`, `shots`, `key_passes`, `xg_chain`, `xg_buildup` and
-`source` (`"vaastav"` or `"kaggle"`). It isn't joined to FPL's tables yet: matching
+`source` (`"kaggle"` or `"xgtables"`). It isn't joined to FPL's tables yet: matching
 Understat players to FPL's `code` is its own ticket, and gives each player's team and side.
 
-- **vaastav's row is kept where both copies have a player's match; Kaggle fills the rest.**
-  The build refuses to run if they disagree on any shared player-match: counts exactly,
-  expected stats within 0.0001. On the real files they agree on all 73,458 (xG within 0.00001).
-- **Kaggle has no `npg` or `npxg`,** so they're rebuilt from its shots: goals and xG less the
-  player's penalty goals and penalty xG in that match. The rebuilt values are part of the
-  agreement check, and match vaastav's on every shared row.
-
-- **vaastav's files have every league**, with no league column; Kaggle's are filtered to `EPL`. A match is kept when both teams
-  were in FPL that season, after mapping Understat's names to FPL's (`UNDERSTAT_TEAM_NAMES`).
-  If exactly one is, the other must be a Premier League team missing from the map, so it raises.
-- **A career appears in each folder the player has a file in;** the latest folder wins.
-  The folders differ only by rounding (xG by at most 0.000005), and on one date (Fulham v
-  Burnley, 2018).
-- **Names** come from vaastav's file name or Kaggle's line-up, with Understat's `&#039;`
-  turned back into an apostrophe.
+- **`npg` and `npxg` are worked out from the shots,** as neither archive has them per match:
+  goals and xG less the player's penalty goals and penalty xG in that match.
+- **The build fails rather than save bad data:** if a season has no matches, or a match has
+  no players, a repeated player, an unknown team, or shots but no xG.
+- **Other leagues are left out,** including a player's matches before they joined the
+  Premier League.
 
 | season  | date       | match_id | understat_id | player_name   | home_team | away_team   | minutes | goals | xg   | xa   |
 |---------|------------|----------|--------------|---------------|-----------|-------------|---------|-------|------|------|
 | 2023-24 | 2023-08-13 | 22283    | 1250         | Mohamed Salah | Chelsea   | Liverpool   | 84      | 0     | 0.21 | 0.39 |
 | 2023-24 | 2023-08-19 | 22288    | 1250         | Mohamed Salah | Liverpool | Bournemouth | 90      | 1     | 1.90 | 0.05 |
 
-**Coverage**, as Understat's appearances (minutes > 0) against FPL's:
+**Coverage.** Every season has all 380 matches. Understat's appearances (minutes > 0) match
+FPL's except for:
 
-| Season  | Matches | Appearances | From Kaggle |
-|---------|---------|-------------|-------------|
-| 2016-17 | 380     | 100%        | 5,695       |
-| 2017-18 | 380     | 100% (less 1) | 4,208     |
-| 2018-19 | 380     | 100%        | 2,887       |
-| 2019-20 | 380     | 100%        | 1,181       |
-| 2020-21 to 2023-24 | 380 | 100% | 0          |
-| 2024-25 | 309 (to GW31) | 79%   | 0           |
-
-The one missing appearance is Vokes's 1-minute substitute appearance for Burnley at West Ham in
-2017-18, which Understat itself doesn't list. 2024-25 after GW31, and 2025-26, aren't in either copy.
+- **2017-18:** Understat leaves out Vokes's 1-minute substitute appearance for Burnley at West Ham.
+- **2018-19:** appearances match, but Understat credits two goals that FPL doesn't, at
+  Huddersfield v Arsenal and Burnley v Fulham.
+- **2024-25:** Understat gives Evan Ferguson 13 minutes for Brighton at Nott'm Forest, and FPL
+  gives him none.
+- **2025-26:** Understat leaves out two 1-minute Bournemouth substitutes against Nott'm Forest
+  (Cook and Ünal). It also calls one Arsenal goal at Leeds an own goal, which FPL gives to
+  Madueke.
 
 ## Season quirks
 
