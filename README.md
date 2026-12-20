@@ -47,6 +47,14 @@ Download past seasons' FPL data (writes to `data/historical/fpl/`; see
 uv run fetch-history
 ```
 
+Build the Understat table, which `backtest` and `predict` need (writes
+`data/historical/understat/player_matches.parquet`). Its two archives are downloaded by hand;
+`src/gaffer/history/README.md` says how:
+
+```bash
+uv run build-understat
+```
+
 Backtest a predictor over every season (writes `data/predictions/`; see
 `src/gaffer/evaluation/README.md`). The live season comes from `fetch-data`'s snapshot, so
 run `fetch-data` first:

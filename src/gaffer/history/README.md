@@ -144,6 +144,11 @@ the prediction targets hang off.
 - **A blank gameweek** is a row with `fixture_count` 0, and 0 points, 0 minutes and so
   on. A stat the season doesn't have stays null rather than becoming 0. Price, ownership
   and transfers are null, and the team carries over from the previous gameweek.
+- **`understat_xg` and `understat_xa`** are joined on from the Understat table, so it needs
+  `build-understat` to have been run. They're 0 where a player has no Understat row (they didn't
+  play, or it's a blank), and null in a season Understat doesn't cover, such as 2026-27.
+  Understat's other stats aren't joined, as FPL has no live version of them. `opta_xg` and
+  `opta_xa` are a different model's figures: don't mix the two in one feature.
 - Opponent, home/away and fixture ids are left out, because a double has two of each.
   Use the per-fixture table for anything that needs them.
 

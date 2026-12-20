@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from pathlib import Path
 
 import polars as pl
@@ -6,11 +7,16 @@ import pytest
 from gaffer import storage
 from gaffer.history import gameweeks
 from support.live_files import arsenal_v_burnley, write_snapshot
+from support.understat_files import write_understat_table
 from support.vaastav_files import match, player_row, write_csv, write_season
 
 
-def _load_gameweeks(history_dir: Path, *seasons: str) -> pl.DataFrame:
-    return gameweeks.load_player_gameweeks(history_dir, seasons=seasons)
+def _load_gameweeks(
+    history_dir: Path, *seasons: str, understat: Sequence[tuple[str, int, int, float, float]] = ()
+) -> pl.DataFrame:
+    """The table for `seasons`, with Understat's (season, fixture_id, code, xg, xa) rows."""
+    understat_path = write_understat_table(history_dir / "understat.parquet", understat)
+    return gameweeks.load_player_gameweeks(history_dir, seasons=seasons, understat_path=understat_path)
 
 
 def _player(table: pl.DataFrame, element: int) -> pl.DataFrame:
@@ -116,6 +122,45 @@ def test_a_blank_before_a_stat_was_published_stays_null(tmp_path: Path) -> None:
     assert burnley.select("gameweek", "opta_xg").rows() == [(14, None), (15, None), (16, 0.0), (17, 0.4)]
 
 
+def _understat(table: pl.DataFrame, element: int) -> list[tuple]:
+    return _player(table, element).select("gameweek", "understat_xg", "understat_xa").rows()
+
+
+def test_understat_stats_join_on_the_fixture_and_sum_over_a_double(tmp_path: Path) -> None:
+    rows = match(1, 1, home=(1, 10), away=(2, 20)) + match(2, 1, home=(3, 30), away=(1, 10))
+    write_season(tmp_path, "2024-25", rows)
+    understat = [("2024-25", 1, 1010, 0.5, 0.25), ("2024-25", 2, 1010, 1.0, 0.5), ("2023-24", 1, 1010, 9.0, 9.0)]
+
+    table = _load_gameweeks(tmp_path, "2024-25", understat=understat)
+
+    assert _understat(table, 10) == [(1, 1.5, 0.75)]
+
+
+def test_understat_stats_are_zero_for_a_blank_or_a_fixture_understat_has_no_row_for(tmp_path: Path) -> None:
+    write_season(tmp_path, "2024-25", _three_gameweeks_with_a_blank())
+
+    table = _load_gameweeks(tmp_path, "2024-25", understat=[("2024-25", 1, 1020, 0.5, 0.25)])
+
+    assert _understat(table, 20) == [(1, 0.5, 0.25), (2, 0.0, 0.0), (3, 0.0, 0.0)]
+
+
+def test_understat_stats_are_null_in_a_season_understat_does_not_cover(tmp_path: Path) -> None:
+    for season in ("2024-25", "2025-26"):
+        write_season(tmp_path, season, match(1, 1, home=(1, 10), away=(2, 20)))
+
+    table = _load_gameweeks(tmp_path, "2024-25", "2025-26", understat=[("2024-25", 1, 1020, 0.5, 0.25)])
+
+    by_season = _player(table, 10).sort("season").select("season", "understat_xg", "understat_xa")
+    assert by_season.rows() == [("2024-25", 0.0, 0.0), ("2025-26", None, None)]
+
+
+def test_a_missing_understat_table_raises_with_how_to_build_it(tmp_path: Path) -> None:
+    write_season(tmp_path, "2024-25", match(1, 1, home=(1, 10), away=(2, 20)))
+
+    with pytest.raises(FileNotFoundError, match="run `uv run build-understat`"):
+        gameweeks.load_player_gameweeks(tmp_path, seasons=("2024-25",), understat_path=tmp_path / "missing.parquet")
+
+
 def test_the_team_follows_a_player_who_changes_club(tmp_path: Path) -> None:
     rows = (
         match(1, 1, home=(1, 10), away=(2, 20))
@@ -209,7 +254,10 @@ def test_the_live_season_comes_from_the_live_snapshot_when_given_one(tmp_path: P
     _write_both_sources(tmp_path)
 
     table = gameweeks.load_player_gameweeks(
-        tmp_path / "history", seasons=("2025-26", "2026-27"), live_raw_dir=tmp_path / "raw"
+        tmp_path / "history",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
+        seasons=("2025-26", "2026-27"),
+        live_raw_dir=tmp_path / "raw",
     )
 
     assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [9, 9])]
@@ -218,7 +266,11 @@ def test_the_live_season_comes_from_the_live_snapshot_when_given_one(tmp_path: P
 def test_without_a_live_snapshot_every_season_comes_from_vaastav(tmp_path: Path) -> None:
     _write_both_sources(tmp_path)
 
-    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2025-26", "2026-27"))
+    table = gameweeks.load_player_gameweeks(
+        tmp_path / "history",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
+        seasons=("2025-26", "2026-27"),
+    )
 
     assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [1, 1])]
 
@@ -228,7 +280,10 @@ def test_vaastav_needs_no_copy_of_the_live_season(tmp_path: Path) -> None:
     write_snapshot(tmp_path / "raw", arsenal_v_burnley(1, 1, total_points=9))
 
     table = gameweeks.load_player_gameweeks(
-        tmp_path / "history", seasons=("2025-26", "2026-27"), live_raw_dir=tmp_path / "raw"
+        tmp_path / "history",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
+        seasons=("2025-26", "2026-27"),
+        live_raw_dir=tmp_path / "raw",
     )
 
     assert _points_by_season(table) == [("2025-26", [4, 4]), ("2026-27", [9, 9])]
@@ -237,7 +292,12 @@ def test_vaastav_needs_no_copy_of_the_live_season(tmp_path: Path) -> None:
 def test_the_live_snapshot_is_ignored_when_its_season_is_not_asked_for(tmp_path: Path) -> None:
     _write_both_sources(tmp_path)
 
-    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2025-26",), live_raw_dir=tmp_path / "raw")
+    table = gameweeks.load_player_gameweeks(
+        tmp_path / "history",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
+        seasons=("2025-26",),
+        live_raw_dir=tmp_path / "raw",
+    )
 
     assert _points_by_season(table) == [("2025-26", [4, 4])]
 
@@ -245,7 +305,12 @@ def test_the_live_snapshot_is_ignored_when_its_season_is_not_asked_for(tmp_path:
 def test_only_the_live_season_can_be_asked_for(tmp_path: Path) -> None:
     _write_both_sources(tmp_path)
 
-    table = gameweeks.load_player_gameweeks(tmp_path / "history", seasons=("2026-27",), live_raw_dir=tmp_path / "raw")
+    table = gameweeks.load_player_gameweeks(
+        tmp_path / "history",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
+        seasons=("2026-27",),
+        live_raw_dir=tmp_path / "raw",
+    )
 
     assert _points_by_season(table) == [("2026-27", [9, 9])]
 
@@ -254,4 +319,9 @@ def test_asking_for_no_seasons_with_a_live_snapshot_raises(tmp_path: Path) -> No
     _write_both_sources(tmp_path)
 
     with pytest.raises(ValueError, match="no seasons given"):
-        gameweeks.load_player_gameweeks(tmp_path / "history", seasons=(), live_raw_dir=tmp_path / "raw")
+        gameweeks.load_player_gameweeks(
+            tmp_path / "history",
+            understat_path=write_understat_table(tmp_path / "understat.parquet"),
+            seasons=(),
+            live_raw_dir=tmp_path / "raw",
+        )

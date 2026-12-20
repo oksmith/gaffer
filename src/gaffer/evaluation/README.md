@@ -7,6 +7,7 @@ predictors against each other and against what actually happened.
 
 ```bash
 uv run fetch-history                            # once, if data/historical/fpl/ is empty
+uv run build-understat                          # once; see gaffer/history/README.md for its downloads
 uv run fetch-data                               # for the live season, as often as you like
 uv run backtest --predictor rolling-points
 ```

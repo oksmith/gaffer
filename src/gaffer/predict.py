@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 from gaffer import storage
-from gaffer.config import FPL_HISTORY_DIR, PREDICTIONS_DIR, RAW_DIR
+from gaffer.config import FPL_HISTORY_DIR, PREDICTIONS_DIR, RAW_DIR, UNDERSTAT_PLAYER_MATCHES_PATH
 from gaffer.evaluation.backtest import (
     PREDICTIONS_DTYPES,
     PREDICTIONS_SCHEMA,
@@ -66,6 +66,7 @@ def run_predict(
     *,
     history_dir: Path = FPL_HISTORY_DIR,
     raw_dir: Path = RAW_DIR,
+    understat_path: Path = UNDERSTAT_PLAYER_MATCHES_PATH,
     predictions_dir: Path = PREDICTIONS_DIR,
     seasons: tuple[str, ...] = SEASONS,
 ) -> Path:
@@ -84,7 +85,7 @@ def run_predict(
     if gameweek is None:
         raise ValueError(f"no gameweek left to predict in {load_live_season(raw_dir)}")
 
-    history = load_player_gameweeks(history_dir, seasons, live_raw_dir=raw_dir)
+    history = load_player_gameweeks(history_dir, seasons, live_raw_dir=raw_dir, understat_path=understat_path)
     predictions = predict_upcoming(
         history, load_live_schedule(raw_dir), PREDICTORS[predictor_name], gameweek=gameweek, name=predictor_name
     )
