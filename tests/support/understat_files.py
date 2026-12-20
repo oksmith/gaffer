@@ -5,6 +5,8 @@ import io
 from collections.abc import Sequence
 from pathlib import Path
 
+import polars as pl
+
 
 def match_row(match_id: int, *, date: str, home: str, away: str, **stats: object) -> dict:
     """One row of a vaastav player file: the player's stats in one match. The season is the date's."""
@@ -135,6 +137,17 @@ def write_xgtables_files(
     _write_csv(season_dir / "fixtures.csv", xgtables_fixture(1, date="2024-08-17", home="A", away="B"), fixtures)
     _write_csv(season_dir / "appearances.csv", xgtables_appearance(1, 1, "A"), appearances)
     _write_csv(season_dir / "shots.csv", xgtables_shot(1, 1, xg=0.1), shots)
+
+
+def write_understat_table(path: Path, rows: Sequence[tuple[str, int, int, float, float]] = ()) -> Path:
+    """The table `build-understat` saves, with only the columns the per-gameweek table reads.
+
+    `rows` are (season, fixture_id, code, xg, xa).
+    """
+    schema = {"season": pl.String, "fixture_id": pl.Int64, "code": pl.Int64, "xg": pl.Float64, "xa": pl.Float64}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pl.DataFrame(rows, schema=schema, orient="row").write_parquet(path)
+    return path
 
 
 def _start_year(date: str) -> int:

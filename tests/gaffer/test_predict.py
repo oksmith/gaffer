@@ -9,6 +9,7 @@ from gaffer.evaluation import backtest
 from gaffer.history.live import LiveGameweek
 from gaffer.predictors.predictor import Predictor
 from support.live_files import arsenal_v_burnley, fixture, write_snapshot
+from support.understat_files import write_understat_table
 
 _LIVE = "2026-27"
 
@@ -148,6 +149,7 @@ def _run(tmp_path: Path) -> Path:
         "rolling-points",
         history_dir=tmp_path / "history",
         raw_dir=tmp_path / "raw",
+        understat_path=write_understat_table(tmp_path / "understat.parquet"),
         predictions_dir=tmp_path / "predictions",
         seasons=(_LIVE,),
     )

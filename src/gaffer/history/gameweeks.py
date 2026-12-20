@@ -4,8 +4,9 @@ from pathlib import Path
 
 import polars as pl
 
-from gaffer.config import FPL_HISTORY_DIR
+from gaffer.config import FPL_HISTORY_DIR, UNDERSTAT_PLAYER_MATCHES_PATH
 from gaffer.history.live import load_combined_player_fixtures
+from gaffer.history.understat import load_understat_player_matches
 from gaffer.history.vaastav import SEASONS
 
 # Constant within a player's season, so a blank gameweek carries them over from the last fixture.
@@ -38,6 +39,8 @@ _SUMMED_COLUMNS = [
     "tackles",
     "recoveries",
     "clearances_blocks_interceptions",
+    "understat_xg",
+    "understat_xa",
 ]
 # Set once per gameweek, so a double's fixtures agree on them, and a blank has none.
 _GAMEWEEK_COLUMNS = ["price", "selected", "transfers_in", "transfers_out", "transfers_balance"]
@@ -58,7 +61,11 @@ PLAYER_GAMEWEEKS_SCHEMA = [
 
 
 def load_player_gameweeks(
-    history_dir: Path = FPL_HISTORY_DIR, seasons: tuple[str, ...] = SEASONS, *, live_raw_dir: Path | None = None
+    history_dir: Path = FPL_HISTORY_DIR,
+    seasons: tuple[str, ...] = SEASONS,
+    *,
+    live_raw_dir: Path | None = None,
+    understat_path: Path = UNDERSTAT_PLAYER_MATCHES_PATH,
 ) -> pl.DataFrame:
     """One row per player per gameweek, from their first fixture to the end of the season, with targets.
 
@@ -66,8 +73,12 @@ def load_player_gameweeks(
     this gameweek and the n - 1 after it, null when that runs past the season's last gameweek.
     Seasons come from vaastav, except that with `live_raw_dir` (`fetch-data`'s snapshot) the live
     season comes from the snapshot instead, which is fresher than vaastav's pinned copy.
+    Understat's stats come from the table `build-understat` saved at `understat_path`.
     """
-    fixtures = load_combined_player_fixtures(history_dir, seasons, live_raw_dir=live_raw_dir)
+    fixtures = _with_understat(
+        load_combined_player_fixtures(history_dir, seasons, live_raw_dir=live_raw_dir),
+        load_understat_player_matches(understat_path),
+    )
 
     keys = ["season", "code", "gameweek"]
     played = (
@@ -116,6 +127,17 @@ def sum_over_next_gameweeks(column: str, horizon: int) -> pl.Expr:
     # Every player's rows run without gaps to the season's last gameweek, so a window of n rows
     # starting here is the next n gameweeks, and it's incomplete (null) when it runs past the end.
     return pl.col(column).rolling_sum(horizon).shift(1 - horizon).over("season", "code")
+
+
+def _with_understat(fixtures: pl.DataFrame, understat: pl.DataFrame) -> pl.DataFrame:
+    """Per-fixture rows with Understat's xG and xA: 0 where it has no row for a player, null in seasons it lacks."""
+    covered = pl.col("season").is_in(understat.get_column("season").unique().implode())
+    stats = understat.select(
+        "season", "fixture_id", "code", pl.col("xg").alias("understat_xg"), pl.col("xa").alias("understat_xa")
+    )
+    return fixtures.join(stats, on=["season", "fixture_id", "code"], how="left").with_columns(
+        pl.when(covered).then(pl.col("understat_xg", "understat_xa").fill_null(0.0))
+    )
 
 
 def _sum_keeping_null(column: str) -> pl.Expr:
