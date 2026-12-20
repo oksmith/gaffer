@@ -7,6 +7,7 @@ import pytest
 from gaffer import predict
 from gaffer.evaluation import backtest
 from gaffer.history.live import LiveGameweek
+from gaffer.predictors.predictor import Predictor
 from support.live_files import arsenal_v_burnley, fixture, write_snapshot
 
 _LIVE = "2026-27"
@@ -46,18 +47,35 @@ def _schedule(*rows: tuple[int, int]) -> pl.DataFrame:
     )
 
 
-def _predict_fixture_counts(_history: pl.DataFrame, upcoming: pl.DataFrame) -> pl.DataFrame:
-    return upcoming.unpivot(index="code", on=["fixtures_next_1", "fixtures_next_3", "fixtures_next_5"]).select(
-        "code",
-        pl.col("variable").str.extract(r"(\d+)$").cast(pl.Int64).alias("horizon"),
-        pl.col("value").alias("prediction"),
-    )
+_KEYS = ["season", "gameweek", "code"]
+
+
+class _CountFixtures:
+    """Predicts each horizon's fixture count."""
+
+    def fit(self, rows: pl.DataFrame) -> None:
+        raise AssertionError("predicting what's to come fits nothing")
+
+    def predict(self, rows: pl.DataFrame) -> pl.DataFrame:
+        counts = rows.unpivot(index=_KEYS, on=["fixtures_next_1", "fixtures_next_3", "fixtures_next_5"])
+        return counts.select(
+            *_KEYS,
+            pl.col("variable").str.extract(r"(\d+)$").cast(pl.Int64).alias("horizon"),
+            pl.col("value").alias("prediction"),
+        )
+
+
+def _no_features(_history: pl.DataFrame, upcoming: pl.DataFrame) -> pl.DataFrame:
+    return upcoming
+
+
+_COUNTS = Predictor(build_features=_no_features, create_model=_CountFixtures)
 
 
 def test_every_player_in_the_schedule_gets_each_horizon_at_the_gameweek() -> None:
     schedule = _schedule(*((gameweek, code) for gameweek in range(4, 10) for code in (1, 2)))
 
-    predictions = predict.predict_upcoming(pl.DataFrame(), schedule, _predict_fixture_counts, gameweek=4, name="counts")
+    predictions = predict.predict_upcoming(pl.DataFrame(), schedule, _COUNTS, gameweek=4, name="counts")
 
     assert predictions.columns == backtest.PREDICTIONS_SCHEMA
     assert predictions.sort("code", "horizon").select("season", "gameweek", "code", "horizon", "prediction").rows() == [
@@ -76,34 +94,36 @@ def test_a_player_without_fixtures_in_the_window_is_still_predicted() -> None:
     # Player 2's only fixture is in GW14, which is under way: none from GW15 on.
     schedule = _schedule(*((gameweek, 1) for gameweek in range(14, 21)), (14, 2))
 
-    predictions = predict.predict_upcoming(
-        pl.DataFrame(), schedule, _predict_fixture_counts, gameweek=15, name="counts"
-    )
+    predictions = predict.predict_upcoming(pl.DataFrame(), schedule, _COUNTS, gameweek=15, name="counts")
 
     assert predictions.filter(pl.col("code") == 2).sort("horizon").get_column("prediction").to_list() == [0, 0, 0]
 
 
-def test_the_predictor_is_given_the_history() -> None:
+def test_features_are_built_from_the_history_without_its_targets() -> None:
     history = pl.DataFrame({"season": [_LIVE], "gameweek": [3], "code": [1]})
     seen: list[pl.DataFrame] = []
 
     def recording(history: pl.DataFrame, upcoming: pl.DataFrame) -> pl.DataFrame:
         seen.append(history)
-        return _predict_fixture_counts(history, upcoming)
+        return upcoming
 
-    predict.predict_upcoming(history, _schedule((4, 1)), recording, gameweek=4, name="counts")
+    predictor = Predictor(build_features=recording, create_model=_CountFixtures)
+    predict.predict_upcoming(
+        history.with_columns(points_next_1=pl.lit(5)), _schedule((4, 1)), predictor, gameweek=4, name="counts"
+    )
 
     assert seen[0].equals(history)
 
 
-def test_a_predictor_missing_a_player_raises() -> None:
-    def missing_player_two(history: pl.DataFrame, upcoming: pl.DataFrame) -> pl.DataFrame:
-        return _predict_fixture_counts(history, upcoming).filter(pl.col("code") != 2)
+def test_a_model_missing_a_player_raises() -> None:
+    class MissingPlayerTwo(_CountFixtures):
+        def predict(self, rows: pl.DataFrame) -> pl.DataFrame:
+            return super().predict(rows).filter(pl.col("code") != 2)
 
-    with pytest.raises(ValueError, match=r"2026-27 GW4: no prediction for \(code, horizon\) \[\(2, 1\)"):
-        predict.predict_upcoming(
-            pl.DataFrame(), _schedule((4, 1), (4, 2)), missing_player_two, gameweek=4, name="counts"
-        )
+    predictor = Predictor(build_features=_no_features, create_model=MissingPlayerTwo)
+
+    with pytest.raises(ValueError, match=r"no prediction for 3 rows, such as \('2026-27', 4, 2, 1\)"):
+        predict.predict_upcoming(pl.DataFrame(), _schedule((4, 1), (4, 2)), predictor, gameweek=4, name="counts")
 
 
 def _snapshot(raw_dir: Path, *, fetched_at: str) -> None:
