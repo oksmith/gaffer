@@ -109,6 +109,40 @@ builds the features again from only the earlier rows, and raises if they differ.
 - `prediction` is null when the predictor has nothing to go on, e.g. a player's first
   gameweek of the season for the rolling-points baseline.
 
+## Scoring predictions
+
+```bash
+uv run score rolling-points rolling-points-3    # any saved predictions in data/predictions/
+```
+
+This prints three tables, each for every horizon (5 gameweeks first):
+
+- **By split:** train, validate and test. History seasons aren't scored, the holdout is sealed,
+  and the live season is still being played. A trained model's train scores flatter it, so
+  they're only for spotting overfitting.
+- **By season**, for the same seasons.
+- **By position**, for validate (2023-24) only, as that's the season models are chosen on.
+
+Each row gives the scores for **all players**, and for **recent players**: those with minutes in
+any of the 5 gameweeks before, that season. They're the ones a manager picks from, so judge
+whether a model is better on them. A baseline ranks everyone far better (0.77 against 0.49), mostly
+by spotting who won't play.
+
+- **`rmse`**, **`mae`** and **`mean_error`** are of prediction minus actual. A negative
+  `mean_error` means predictions are too low.
+- **`spearman`** is the rank correlation of predictions with actual points within each gameweek,
+  then averaged over gameweeks.
+- **Read MAE alongside `mean_error`.** MAE rewards predicting low: cutting every rolling-points
+  prediction by 25% improved its MAE from 3.77 to 3.47 (2023-24, 5 gameweeks), with the players
+  ranked the same.
+
+When several predictors are scored together, only rows every one of them predicted are scored,
+so they're compared on the same players. The command says how many rows that leaves out.
+
+In a notebook, `scoring.comparable(predictions)` keeps those rows, and
+`scoring.score(predictions, gameweeks, by=[...])` scores them by any columns of the
+predictions, plus `split` and `position`. `score` refuses holdout rows (see `splits.scorable`).
+
 ## Known quirks
 
 - **The schedule is as played.** Fixture counts come from the fixtures as finally played.
