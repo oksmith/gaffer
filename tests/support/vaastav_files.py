@@ -80,12 +80,15 @@ def write_season(
     *,
     element_types: dict[int, int] | None = None,
     names: dict[int, tuple[str, str, str]] | None = None,
+    difficulties: dict[int, tuple[int, int]] | None = None,
     with_teams_file: bool = True,
+    with_fixtures_file: bool = True,
     encoding: str = "utf-8",
 ) -> None:
     """A season's files. players_raw.csv lists every element in `gameweek_rows`, `element_types` and `names`.
 
-    `names` gives an element's (first_name, second_name, web_name).
+    `names` gives an element's (first_name, second_name, web_name). fixtures.csv rates every fixture
+    in `gameweek_rows` 3 for both sides, unless `difficulties` gives its (home, away) ratings.
     """
     elements = sorted({row["element"] for row in gameweek_rows} | set(element_types or {}) | set(names or {}))
     types = element_types or {}
@@ -96,6 +99,11 @@ def write_season(
     season_dir = history_dir / season
     write_csv(season_dir / "gws" / "merged_gw.csv", gameweek_rows, encoding=encoding)
     write_csv(season_dir / "players_raw.csv", players)
+    if with_fixtures_file:
+        fixture_ids = sorted({row["fixture"] for row in gameweek_rows} | set(difficulties or {}))
+        ratings = {fixture_id: (difficulties or {}).get(fixture_id, (3, 3)) for fixture_id in fixture_ids}
+        rows = [{"id": i, "team_h_difficulty": h, "team_a_difficulty": a} for i, (h, a) in ratings.items()]
+        write_csv(season_dir / "fixtures.csv", rows)
     if with_teams_file:
         write_csv(season_dir / "teams.csv", [{"id": i, "name": n, "short_name": n[:3]} for i, n in TEAMS.items()])
 

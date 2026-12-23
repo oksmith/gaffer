@@ -24,7 +24,7 @@ from gaffer.evaluation.backtest import (
 from gaffer.fetch_data import FetchReport
 from gaffer.history.gameweeks import load_player_gameweeks
 from gaffer.history.live import LiveBootstrap, LiveGameweek, load_live_season
-from gaffer.history.schedule import count_upcoming_fixtures, load_live_schedule
+from gaffer.history.schedule import load_live_schedule, summarise_upcoming_fixtures
 from gaffer.history.vaastav import SEASONS
 from gaffer.predictors.predictor import Predictor
 
@@ -48,7 +48,7 @@ def predict_upcoming(
     players = schedule.select("season", pl.lit(gameweek, pl.Int64).alias("gameweek"), "code").unique(
         maintain_order=True
     )
-    upcoming = count_upcoming_fixtures(schedule, players)
+    upcoming = summarise_upcoming_fixtures(schedule, players)
     features = build_checked_features(predictor.build_features, history, upcoming)
     output = check_predictions(predictor.create_model().predict(features), upcoming)
     return (

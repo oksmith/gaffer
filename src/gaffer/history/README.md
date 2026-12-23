@@ -172,9 +172,12 @@ yet", never a partial sum.
 ### Schedule: `schedule.load_played_schedule()` and `schedule.load_live_schedule()`
 
 **One row per player per fixture**, keyed on (`season`, `code`, `fixture_id`), with only
-when and against whom: `gameweek`, `kickoff_time`, `opponent_id`, `opponent_name` and
-`is_home`. It's what predictors' fixture counts come from, and where opponent features
-will come from.
+when and against whom: `gameweek`, `kickoff_time`, `opponent_id`, `opponent_name`,
+`is_home` and `difficulty`. It's what predictors' upcoming fixtures come from.
+
+`difficulty` is FPL's rating of the fixture for the player's side, from 1 (easiest) to 5. It
+starts in 2018-19, so it's null before that. Past seasons' ratings come from vaastav's
+`fixtures.csv`, and the live season's from the snapshot.
 
 - **Played** (`load_played_schedule`, same arguments as `load_player_gameweeks`): the
   fixtures as they were finally played, taken from the per-fixture table. Backtests use it.
@@ -185,18 +188,24 @@ will come from.
 
 Salah's 2024-25, played, around Liverpool's GW15 blank (the Everton game was postponed):
 
-| season  | gameweek | fixture_id | kickoff_time         | code   | opponent_id | opponent_name | is_home |
-|---------|----------|------------|----------------------|--------|-------------|---------------|---------|
-| 2024-25 | 13       | 125        | 2024-12-01 16:00 UTC | 118748 | 13          | Man City      | true    |
-| 2024-25 | 14       | 139        | 2024-12-04 19:30 UTC | 118748 | 15          | Newcastle     | false   |
-| 2024-25 | 16       | 155        | 2024-12-14 15:00 UTC | 118748 | 9           | Fulham        | true    |
-| 2024-25 | 17       | 169        | 2024-12-22 16:30 UTC | 118748 | 18          | Spurs         | false   |
+| season  | gameweek | fixture_id | kickoff_time         | code   | opponent_id | opponent_name | is_home | difficulty |
+|---------|----------|------------|----------------------|--------|-------------|---------------|---------|------------|
+| 2024-25 | 13       | 125        | 2024-12-01 16:00 UTC | 118748 | 13          | Man City      | true    | 4          |
+| 2024-25 | 14       | 139        | 2024-12-04 19:30 UTC | 118748 | 15          | Newcastle     | false   | 4          |
+| 2024-25 | 16       | 155        | 2024-12-14 15:00 UTC | 118748 | 9           | Fulham        | true    | 3          |
+| 2024-25 | 17       | 169        | 2024-12-22 16:30 UTC | 118748 | 18          | Spurs         | false   | 3          |
 
-**Fixture counts:** `schedule.count_upcoming_fixtures(schedule, players)` gives
-`fixtures_next_n` for each (`season`, `gameweek` t, `code`): the player's fixtures in
-gameweeks t to t + n − 1. A blank counts 0 and a double 2. So Salah's GW14 counts are 1, 2
-and 4. A count is null when its window runs past the season's last scheduled gameweek,
-like the targets.
+**Upcoming fixtures:** `schedule.summarise_upcoming_fixtures(schedule, players)` describes
+each player's fixtures in gameweeks t to t + n − 1, for each (`season`, `gameweek` t, `code`):
+
+- `fixtures_next_n` counts them. A blank counts 0 and a double 2, so Salah's GW14 counts are
+  1, 2 and 4.
+- `difficulty_next_n` is their average difficulty, with both games of a double counted. It's
+  null when the window has no rated fixture, such as a blank in `difficulty_next_1`. Salah's
+  GW14 averages are 4.0, 3.5 and 2.75.
+
+Both are null when the window runs past the season's last scheduled gameweek, like the
+targets.
 
 ### Players: `players.load_player_seasons()`
 
@@ -286,6 +295,9 @@ FPL's except for:
   there. At the time, a rearranged fixture or a double may not yet have been known, so
   anything that looks ahead at future fixtures sees a slightly tidier schedule than a
   manager did at the deadline.
+- **Difficulty ratings are each season's final ones.** vaastav saved one copy of each
+  season's ratings. If FPL changed a rating during the season, a backtest sees the later
+  value before the change was made. How often that happened is unknown.
 - **Players' fixtures follow the club they actually played for.** In the played schedule,
   a backtest at GW18 already follows a January transfer, which a manager couldn't have
   known. Like the point above, it's about where a player played, never what they did there.

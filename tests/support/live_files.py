@@ -69,14 +69,21 @@ def arsenal_v_burnley(fixture: int, gameweek: int, **stats: object) -> list[dict
     ]
 
 
-def fixture(fixture_id: int, gameweek: int | None, *, home: int, away: int) -> dict:
-    """One entry of fixtures.json; `gameweek` is None for a postponed fixture not yet rearranged."""
+def fixture(
+    fixture_id: int, gameweek: int | None, *, home: int, away: int, difficulties: tuple[int, int] = (3, 3)
+) -> dict:
+    """One entry of fixtures.json; `gameweek` is None for a postponed fixture not yet rearranged.
+
+    `difficulties` are the (home, away) sides' ratings.
+    """
     return {
         "id": fixture_id,
         "event": gameweek,
         "team_h": home,
         "team_a": away,
         "kickoff_time": None if gameweek is None else "2026-09-20T14:00:00Z",
+        "team_h_difficulty": difficulties[0],
+        "team_a_difficulty": difficulties[1],
     }
 
 

@@ -117,6 +117,10 @@ class LiveFixture(BaseModel, frozen=True, extra="ignore"):
     team_h: int
     team_a: int
     kickoff_time: datetime | None
+    # FPL's difficulty rating (1 to 5) for each side: team_h_difficulty is how hard the
+    # fixture is for the home team.
+    team_h_difficulty: int
+    team_a_difficulty: int
 
 
 class LiveElementSummary(BaseModel, frozen=True, extra="ignore"):

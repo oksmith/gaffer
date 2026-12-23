@@ -26,7 +26,7 @@ uv run predict --predictor rolling-points
 
 `predict` (`gaffer/predict.py`) runs the predictor once, for the first gameweek with a
 deadline after the snapshot was fetched. The history is every checked gameweek, and the
-fixture counts come from the live schedule (`schedule.load_live_schedule`): the fixtures
+upcoming fixtures come from the live schedule (`schedule.load_live_schedule`): the fixtures
 as FPL schedules them now, for each player's current team. Every player in the schedule
 is predicted, with a count of 0 for a gameweek without a fixture.
 
@@ -71,9 +71,9 @@ A predictor (`gaffer/predictors/predictor.py`) is two things:
 
 - **`build_features(history, upcoming)`**, a function that returns `upcoming` with its features
   added as columns.
-  - `upcoming` is the player-gameweeks to predict, with `fixtures_next_1/3/5`, their fixture
-    counts over each horizon. They're counted from the played schedule
-    (`schedule.load_played_schedule`).
+  - `upcoming` is the player-gameweeks to predict, with their fixture counts
+    (`fixtures_next_1/3/5`) and average difficulty (`difficulty_next_1/3/5`) over each
+    horizon. Both come from the played schedule (`schedule.load_played_schedule`).
   - `history` is the per-gameweek table (see `gaffer/history/README.md`) without its targets:
     an earlier gameweek's `points_next_5` would give away points from the one being predicted.
 - **A model**: any class with `fit(rows)` and `predict(rows)`. `fit` gets the features with
