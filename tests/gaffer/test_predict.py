@@ -42,9 +42,11 @@ def test_no_deadline_after_the_fetch_gives_none() -> None:
 
 
 def _schedule(*rows: tuple[int, int]) -> pl.DataFrame:
-    """A live schedule with only the columns the counts read, from (gameweek, code) per fixture."""
+    """A live schedule with only the columns the summaries read, from (gameweek, code) per fixture, each rated 3."""
     return pl.DataFrame(
-        [(_LIVE, gameweek, code) for gameweek, code in rows], schema=["season", "gameweek", "code"], orient="row"
+        [(_LIVE, gameweek, code, 3) for gameweek, code in rows],
+        schema=["season", "gameweek", "code", "difficulty"],
+        orient="row",
     )
 
 

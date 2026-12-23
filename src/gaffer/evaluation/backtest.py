@@ -12,7 +12,7 @@ from gaffer import storage
 from gaffer.config import PREDICTIONS_DIR, RAW_DIR
 from gaffer.evaluation.splits import TRAIN, with_split
 from gaffer.history.gameweeks import TARGET_HORIZONS, load_player_gameweeks
-from gaffer.history.schedule import count_upcoming_fixtures, load_played_schedule
+from gaffer.history.schedule import load_played_schedule, summarise_upcoming_fixtures
 from gaffer.predictors import rolling_points
 from gaffer.predictors.predictor import BuildFeatures, Predictor
 
@@ -33,9 +33,11 @@ PREDICTORS: dict[str, Predictor] = {
 # leak about when games happened, never about what happened in them. Likewise a player's fixtures
 # follow the club they actually played for, so a January transfer is known before it happens.
 # TODO(oksmith): Figure out if there's a better way to handle this, or the known leak is unavoidable.
-_FIXTURE_COUNTS = [f"fixtures_next_{horizon}" for horizon in TARGET_HORIZONS]
+_UPCOMING_FIXTURES = [
+    f"{summary}_next_{horizon}" for summary in ("fixtures", "difficulty") for horizon in TARGET_HORIZONS
+]
 _KEYS = ["season", "gameweek", "code"]
-UPCOMING_SCHEMA = [*_KEYS, *_FIXTURE_COUNTS]
+UPCOMING_SCHEMA = [*_KEYS, *_UPCOMING_FIXTURES]
 _TARGETS = [f"points_next_{horizon}" for horizon in TARGET_HORIZONS]
 # A backtest checks features for leaks at these gameweeks of every season: early, middle and last.
 _LEAKAGE_CHECK_GAMEWEEKS = (2, 19, 38)
@@ -59,7 +61,7 @@ def run_backtest(gameweeks: pl.DataFrame, predictor: Predictor, *, schedule: pl.
     """`predictor`'s predictions for every player at every gameweek, with the points they actually scored.
 
     Its model is fitted once, on the train seasons. Predictions for those seasons are included, but
-    the model has seen their points, so they flatter it. Fixture counts come from `schedule`.
+    the model has seen their points, so they flatter it. Upcoming fixtures come from `schedule`.
 
     Raises
     ------
@@ -67,7 +69,7 @@ def run_backtest(gameweeks: pl.DataFrame, predictor: Predictor, *, schedule: pl.
         If the features use anything from the gameweek they're for or later, or the model doesn't
         give exactly one prediction for each row and horizon.
     """
-    upcoming = count_upcoming_fixtures(schedule, gameweeks)
+    upcoming = summarise_upcoming_fixtures(schedule, gameweeks)
     to_check = gameweeks.filter(pl.col("gameweek").is_in(_LEAKAGE_CHECK_GAMEWEEKS)).select("season", "gameweek")
     check_no_leakage(predictor.build_features, gameweeks, upcoming, gameweeks=sorted(to_check.unique().rows()))
 

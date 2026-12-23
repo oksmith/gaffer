@@ -25,11 +25,11 @@ def _history(rows: list[tuple[int, int, int]], *, season: str = _SEASON, code: i
 
 
 def _upcoming(fixtures: tuple[int | None, int | None, int | None] = (1, 3, 5), *, code: int = 1) -> pl.DataFrame:
-    """One player to predict at GW10, with their fixture counts for each horizon."""
+    """One player to predict at GW10, with their fixture counts for each horizon, every fixture rated 3."""
     counts = {f"fixtures_next_{horizon}": [count] for horizon, count in zip(TARGET_HORIZONS, fixtures, strict=True)}
-    return pl.DataFrame(
-        {"season": [_SEASON], "gameweek": [10], "code": [code], **counts},
-        schema={name: pl.String if name == "season" else pl.Int64 for name in backtest.UPCOMING_SCHEMA},
+    difficulties = {f"difficulty_next_{horizon}": [3.0] for horizon in TARGET_HORIZONS}
+    return pl.DataFrame({"season": [_SEASON], "gameweek": [10], "code": [code], **counts, **difficulties}).select(
+        backtest.UPCOMING_SCHEMA
     )
 
 

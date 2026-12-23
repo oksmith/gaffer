@@ -135,7 +135,7 @@ def test_upcoming_counts_doubles_blanks_and_runs_out_at_the_seasons_end() -> Non
 
 def test_upcoming_counts_come_from_the_schedule() -> None:
     # The schedule gives player 1 a double in validate's GW2, which the per-gameweek rows don't have.
-    schedule = pl.concat([_SCHEDULE, pl.DataFrame([(_VALIDATE, 2, 1)], schema=_SCHEDULE.schema, orient="row")])
+    schedule = pl.concat([_SCHEDULE, pl.DataFrame([(_VALIDATE, 2, 1, None)], schema=_SCHEDULE.schema, orient="row")])
 
     predictions = _run(_CountFixtures(), schedule=schedule)
 
@@ -184,7 +184,7 @@ def test_a_backtest_refuses_features_that_see_the_gameweek_they_are_for() -> Non
 
 
 def test_features_from_earlier_gameweeks_do_not_leak() -> None:
-    upcoming = backtest.count_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
+    upcoming = backtest.summarise_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
 
     backtest.check_no_leakage(
         _points_so_far, _GAMEWEEKS, upcoming, gameweeks=[(_TRAIN, 1), (_TRAIN, 3), (_VALIDATE, 1)]
@@ -206,7 +206,7 @@ def _average_of_every_season(history: pl.DataFrame, upcoming: pl.DataFrame) -> p
 def test_features_using_later_gameweeks_leak(
     build_features: Callable[[pl.DataFrame, pl.DataFrame], pl.DataFrame],
 ) -> None:
-    upcoming = backtest.count_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
+    upcoming = backtest.summarise_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
 
     with pytest.raises(ValueError, match="features leak: 2022-23 GW3"):
         backtest.check_no_leakage(build_features, _GAMEWEEKS, upcoming, gameweeks=[(_TRAIN, 3)])
@@ -244,7 +244,7 @@ def test_a_model_without_exactly_one_prediction_for_each_row_raises(
 
 @pytest.mark.parametrize("name", sorted(backtest.PREDICTORS))
 def test_no_predictors_features_leak(name: str) -> None:
-    upcoming = backtest.count_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
+    upcoming = backtest.summarise_upcoming_fixtures(_SCHEDULE, _GAMEWEEKS)
     every_gameweek = sorted(_GAMEWEEKS.select("season", "gameweek").unique().rows())
 
     backtest.check_no_leakage(backtest.PREDICTORS[name].build_features, _GAMEWEEKS, upcoming, gameweeks=every_gameweek)
