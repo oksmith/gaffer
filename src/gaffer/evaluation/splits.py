@@ -9,6 +9,8 @@ may look back into them. The live season is the one being played.
 import polars as pl
 
 TRAIN = "train"
+VALIDATE = "validate"
+TEST = "test"
 HOLDOUT = "holdout"
 SEASON_SPLITS: dict[str, str] = {
     "2016-17": "history",
@@ -18,8 +20,8 @@ SEASON_SPLITS: dict[str, str] = {
     "2020-21": TRAIN,
     "2021-22": TRAIN,
     "2022-23": TRAIN,
-    "2023-24": "validate",
-    "2024-25": "test",
+    "2023-24": VALIDATE,
+    "2024-25": TEST,
     "2025-26": HOLDOUT,
     "2026-27": "live",
 }
